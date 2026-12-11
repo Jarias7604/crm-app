@@ -256,17 +256,18 @@ async function verifyStockCandidateWithVisionEdge(params: {
   visualIndustry: string;
   avoidTerms: string[];
   strictHispanicOnly?: boolean;
-}): Promise<{ verdict: VisionCandidateVerdict; cacheHit: boolean; costUsd: number }> {
+}): Promise<{ verdict: VisionCandidateVerdict; cacheHit: boolean; costUsd: number; evaluated?: boolean }> {
   const criteriaHash = computeVisionCriteriaHash({
     talentRegion: params.talentRegion,
     visualIndustry: params.visualIndustry,
     avoidTerms: params.avoidTerms,
     strictHispanicOnly: Boolean(params.strictHispanicOnly),
+    sceneContext: params.sceneContext,
   });
   const memKey = `${params.clipKey}|${criteriaHash}`;
   const memHit = visionMemoryCacheEdge.get(memKey);
   if (memHit) {
-    return { verdict: memHit, cacheHit: true, costUsd: 0 };
+    return { verdict: memHit, cacheHit: true, costUsd: 0, evaluated: true };
   }
 
   // 1) Persistent DB cache lookup (zero Vision cost for any already-audited clip!)
@@ -289,7 +290,7 @@ async function verifyStockCandidateWithVisionEdge(params: {
         reason_es: String(cachedRow.reason || (cachedRow.approved ? 'Aprobado desde caché de Visión' : 'Rechazado desde caché de Visión')),
       };
       visionMemoryCacheEdge.set(memKey, cachedVerdict);
-      return { verdict: cachedVerdict, cacheHit: true, costUsd: 0 };
+      return { verdict: cachedVerdict, cacheHit: true, costUsd: 0, evaluated: true };
     }
   } catch {
     // Cache table may not exist before migration; proceed cleanly
@@ -322,23 +323,48 @@ async function verifyStockCandidateWithVisionEdge(params: {
       : 'Personas reales profesionales en escena natural.';
 
   const prompt =
-    `Eres auditor visual ESTRICTO de B-roll comercial para Reels. Evalúa esta miniatura de video/foto.\n` +
-    `Tema / contexto general: "${params.sceneContext.slice(0, 180)}"\n` +
-    `Rubro visual objetivo: "${params.visualIndustry}"\n` +
-    `Perfil de personas: ${regionRule}\n` +
-    `PROHIBIDO MOSTRAR (Qué evitar): ${avoidSample}\n\n` +
-    `RECHAZA INMEDIATAMENTE (approved=false) si ocurre CUALQUIERA de estos fallos:\n` +
-    `1. Es render 3D, maniquí, figura plástica, CGI, arte IA, ilustración, vector, dibujo, pintura, caricatura, ícono o animación (NO es persona real filmada en cámara).\n` +
-    `2. La persona principal está DE ESPALDAS, mostrando la nuca o de espaldas a la cámara sin rostro frontal/tres cuartos claramente visible.\n` +
-    `3. Aparecen AULAS escolares / pizarras de escuela (salvo rubro "education"), MASCARILLAS / cubrebocas quirúrgicos o COVID, o DOCUMENTOS IMPRESOS / hojas de números / reportes financieros en papel como fondo principal.\n` +
-    `4. Muestra SOLO manos/teclado en primer plano, objetos sueltos sin rostros visibles, telas/texturas o salas vacías sin gente.\n` +
-    `5. Muestra visualmente cualquier elemento de "PROHIBIDO MOSTRAR" o pertenece a un rubro incompatible o está oscura/borrosa.\n` +
+    `Eres auditor visual ESTRICTO de B-roll comercial para Reels. Evalúa esta miniatura de video/foto.
+` +
+    `ESCENA (frase EXACTA que dice la voz mientras se ve esta toma + lo que debe verse): "${params.sceneContext.slice(0, 260)}"
+` +
+    `Rubro visual objetivo: "${params.visualIndustry}"
+` +
+    `Perfil de personas: ${regionRule}
+` +
+    `PROHIBIDO MOSTRAR (Qué evitar): ${avoidSample}
+
+` +
+    `PASO 1: describe en what_is_seen_es SOLO lo que realmente se ve (sin suponer).
+` +
+    `PASO 2: matches_scene_context=true ÚNICAMENTE si un espectador que oye esa frase y ve esta imagen entiende de inmediato la relación (la imagen muestra literalmente la acción, objeto o situación que dice la frase). ` +
+    `Ejemplos de NO coincide: la frase habla de mensajes/WhatsApp y se ve una hoja de números; la frase habla de citas o recordatorios y se ve gente en una reunión genérica; la frase habla de un equipo feliz y se ve un aula.
+
+` +
+    `RECHAZA INMEDIATAMENTE (approved=false) si ocurre CUALQUIERA de estos fallos:
+` +
+    `0. matches_scene_context=false (la toma NO ilustra lo que dice la frase).
+` +
+    `1. Es render 3D, maniquí, figura plástica, CGI, arte IA, ilustración, vector, dibujo, pintura, caricatura, ícono o animación (NO es persona real filmada en cámara).
+` +
+    `2. La persona principal está DE ESPALDAS, mostrando la nuca o de espaldas a la cámara sin rostro frontal/tres cuartos claramente visible.
+` +
+    `3. Aparecen AULAS escolares / pizarras de escuela (salvo rubro "education"), MASCARILLAS / cubrebocas quirúrgicos o COVID, o DOCUMENTOS IMPRESOS / hojas de números / reportes financieros en papel como fondo principal (salvo que la frase hable exactamente de eso).
+` +
+    `4. Muestra SOLO manos/teclado en primer plano, objetos sueltos sin rostros visibles, telas/texturas o salas vacías sin gente (salvo que la frase hable de ese objeto, p. ej. un celular con mensajes).
+` +
+    `5. Muestra visualmente cualquier elemento de "PROHIBIDO MOSTRAR" o pertenece a un rubro incompatible o está oscura/borrosa.
+` +
     (strictHisp
-      ? `6. REGLA HISPANA ESTRICTA: alguna persona visible claramente NO luce hispana/latina (ej. rasgos asiáticos orientales, rubia nórdica/escandinava de ojos azules, o entorno con carteles en idiomas asiáticos/extranjeros).\n\n`
-      : `\n`) +
-    `APRUEBA (approved=true) ÚNICAMENTE tomas reales, nítidas y bien iluminadas de personas reales DE FRENTE o tres cuartos (rostros claramente visibles) sonriendo, trabajando, conversando o interactuando de forma natural en un entorno coherente con "${params.visualIndustry}"${strictHisp ? ' y cumpliendo 100% el perfil hispano/latino' : ''}.\n\n` +
+      ? `6. REGLA HISPANA ESTRICTA: alguna persona visible claramente NO luce hispana/latina (ej. rasgos asiáticos orientales, rubia nórdica/escandinava de ojos azules, o entorno con carteles en idiomas asiáticos/extranjeros).
+
+`
+      : `
+`) +
+    `APRUEBA (approved=true) ÚNICAMENTE tomas reales, nítidas y bien iluminadas que ilustren la frase, con personas reales DE FRENTE o tres cuartos en un entorno coherente con "${params.visualIndustry}"${strictHisp ? ' y cumpliendo 100% el perfil hispano/latino' : ''}.
+
+` +
     `Devuelve SOLO JSON exacto: ` +
-    `{"approved":boolean,"is_real_camera_people":boolean,"is_hands_or_illustration_or_abstract":boolean,"matches_talent_region":boolean,"violates_avoid_terms":boolean,"matches_scene_context":boolean,"reason_es":"máximo 14 palabras en español claro"}`;
+    `{"what_is_seen_es":"máximo 14 palabras","matches_scene_context":boolean,"approved":boolean,"is_real_camera_people":boolean,"is_hands_or_illustration_or_abstract":boolean,"matches_talent_region":boolean,"violates_avoid_terms":boolean,"reason_es":"máximo 14 palabras en español claro"}`;
 
   try {
     const controller = new AbortController();
@@ -391,7 +417,8 @@ async function verifyStockCandidateWithVisionEdge(params: {
     const violatesAvoid = Boolean(parsed.violates_avoid_terms);
     const matchesRegion = parsed.matches_talent_region !== false;
     const matchesCtx = parsed.matches_scene_context !== false;
-    const approved = Boolean(parsed.approved) && isReal && !isHandsOrIllust && !violatesAvoid && matchesRegion;
+    // v4: a beautiful clip that does NOT show what the voice is saying is a FAIL (voice/image mismatch).
+    const approved = Boolean(parsed.approved) && isReal && !isHandsOrIllust && !violatesAvoid && matchesRegion && matchesCtx;
 
     const verdict: VisionCandidateVerdict = {
       approved,
@@ -400,7 +427,11 @@ async function verifyStockCandidateWithVisionEdge(params: {
       matches_talent_region: matchesRegion,
       violates_avoid_terms: violatesAvoid,
       matches_scene_context: matchesCtx,
-      reason_es: String(parsed.reason_es || (approved ? 'Personas reales coherentes con la escena' : 'Descartado por auditoría visual')).slice(0, 140),
+      reason_es: String(
+        (!matchesCtx && parsed.what_is_seen_es ? `No ilustra la frase: se ve ${parsed.what_is_seen_es}` : '') ||
+          parsed.reason_es ||
+          (approved ? 'Personas reales coherentes con la escena' : 'Descartado por auditoría visual'),
+      ).slice(0, 140),
     };
     visionMemoryCacheEdge.set(memKey, verdict);
 
@@ -421,7 +452,7 @@ async function verifyStockCandidateWithVisionEdge(params: {
       // Non-blocking cache write
     }
 
-    return { verdict, cacheHit: false, costUsd };
+    return { verdict, cacheHit: false, costUsd, evaluated: true };
   } catch {
     return {
       verdict: {
@@ -1065,7 +1096,8 @@ async function resolvePlannedSceneMediaOnEdge(params: {
     const sc = scenes[arrIdx];
     const meta = sceneSearchMeta[arrIdx];
     const scNum = meta.scNum;
-    const sceneContext = `${sc.subject || ''} ${sc.action || ''} ${sc.visual_cue || ''} ${sc.narration || ''}`.trim();
+    // Phrase FIRST: Vision must check that the shot illustrates exactly what the voice says during this scene.
+    const sceneContext = `FRASE: «${String(sc.narration || '').trim()}» | DEBE VERSE: ${[sc.visual_cue, sc.subject, sc.action].filter(Boolean).join('; ')}`.trim();
 
     // 1) Explicit user-assigned file/clip for this exact scene slot ALWAYS wins
     const slotOv = findOverrideForScene(arrIdx, scNum);
@@ -1892,6 +1924,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
     `PROHIBIDO inventar "30 días gratis" o promociones no pedidas en el brief. ` +
     `FIDELIDAD AL BRIEF SOBRE EL TAGLINE: el Tema, Objetivo y Dirección creativa mandan sobre el Tagline del Brand Kit; si el brief trata de un módulo o servicio específico, NO metas otros módulos del Tagline que el brief no pidió. ` +
     `Para cada escena de video DEBES incluir: subject (quién aparece), action (qué acción visible realiza en cámara), visual_cue (descripción visual corta), media_requirement ("real_screen_capture" si esa escena pide grabación/captura real de la plataforma o selector, si no "real_footage") y video_search_query (3 a 5 palabras en inglés LITERAL de la acción filmable con personas reales, ej. "hispanic team meeting laptop office", "dentist patient dental clinic", "auto mechanic repairing car garage"). ` +
+    `CORRESPONDENCIA VOZ-IMAGEN (OBLIGATORIA): cada escena es UNA frase completa y su visual_cue y video_search_query deben mostrar LITERALMENTE lo que dice ESA frase, no el tema general (si la frase dice "mensajes repetitivos" → persona respondiendo mensajes en su celular; si dice "citas olvidadas" → recepcionista llamando por teléfono a un paciente; NUNCA hojas de números, reportes en papel ni reuniones genéricas si la frase no habla de eso). Nunca partas una oración entre dos escenas. ` +
     `PROHIBIDO usar en video_search_query palabras de "Qué evitar", manos sueltas, árboles simbólicos, ilustraciones, "records", "switching", "systems", "logo", "cta", "button", "closing scene", animales, edificios vacíos, siluetas borrosas ni tazas de café. ` +
     `Usa idioma ${brandLocale.languageLabel}, trato EXACTO de "${addr}" en TODAS las oraciones${brandLocale.country ? `, contexto natural de ${brandLocale.country}` : ''}, nombre EXACTO de marca "${safeBrandName}" (respetando exactamente mayúsculas y minúsculas; PROHIBIDO agregar "AI", "App" o cambiar letras del nombre), titulares cortos y completos (≤ 44 caracteres, NUNCA cortes palabras a la mitad). ` +
     `${reelDurationInstruction} ` +
@@ -2630,108 +2663,33 @@ Deno.serve(async (req) => {
     if (kind === 'clip_candidate') {
       const clipKey = String(body.clip_key || '').trim();
       const thumbUrl = String(body.thumbnail_url || '').trim();
-      const criteriaHash = String(body.criteria_hash || '').trim();
-      const sceneContext = String(body.scene_context || '').slice(0, 180);
+      const sceneContext = String(body.scene_context || '').slice(0, 300);
       const talentRegion = body.talent_region === 'international' ? 'international' : 'latam';
       const strictHispanicOnly = Boolean(body.strict_hispanic_only);
       const visualIndustry = String(body.visual_industry || 'business').slice(0, 40);
       const avoidTerms: string[] = Array.isArray(body.avoid_terms) ? body.avoid_terms.map(String).slice(0, 32) : [];
-
-      if (clipKey && criteriaHash) {
-        const { data: cached } = await adminClient
-          .from('creative_agent_clip_vision_cache')
-          .select('approved, reason')
-          .eq('clip_key', clipKey)
-          .eq('criteria_hash', criteriaHash)
-          .maybeSingle();
-        if (cached && typeof cached.approved === 'boolean') {
-          return json({
-            ok: true,
-            evaluated: true,
-            approved: Boolean(cached.approved),
-            reason_es: String(cached.reason || 'Aprobado desde caché de Visión'),
-            cache_hit: true,
-            cost_usd: 0,
-          });
-        }
-      }
-
-      if (!openaiKey || !thumbUrl.startsWith('https://')) {
+      if (!clipKey || !openaiKey || !thumbUrl.startsWith('https://')) {
         return json({ ok: true, evaluated: false, approved: true, reason_es: 'Sin llave de Visión', cache_hit: false, cost_usd: 0 });
       }
-
-      try {
-        const avoidSample = avoidTerms.slice(0, 28).join(', ') || 'ninguno';
-        const regionRule = strictHispanicOnly
-          ? 'ESTRICTA: el formulario pide SOLO PERSONAS HISPANAS/LATINAS. RECHAZA si aparecen personas asiáticas orientales/sudeste asiático, rubias nórdicas/escandinavas de ojos azules no hispanas, o letreros en idiomas extranjeros.'
-          : talentRegion === 'latam'
-            ? 'Personas reales coherentes con Latinoamérica / audiencia hispana.'
-            : 'Personas reales profesionales.';
-        const prompt =
-          `Auditor visual ESTRICTO de B-roll comercial. Contexto: "${sceneContext}". ` +
-          `Rubro visual: "${visualIndustry}". Personas: ${regionRule} PROHIBIDO: ${avoidSample}. ` +
-          `RECHAZA (approved=false) si ocurre CUALQUIERA: (1) render 3D, maniquí, CGI, ilustración, vector, pintura o caricatura; ` +
-          `(2) persona principal DE ESPALDAS / mostrando la nuca sin rostro visible; ` +
-          `(3) aula escolar/pizarra (salvo rubro education), mascarilla quirúrgica/COVID o documentos/hojas de números como fondo principal; ` +
-          `(4) solo manos/teclado/objetos sin rostros visibles o sala vacía; ` +
-          `(5) viola visualmente PROHIBIDO, rubro incompatible o imagen oscura/borrosa` +
-          `${strictHispanicOnly ? '; (6) cualquier persona visible que claramente NO luzca hispana/latina' : ''}. ` +
-          `Aprueba (approved=true) ÚNICAMENTE tomas reales, nítidas y bien iluminadas de personas reales de frente o tres cuartos coherentes con "${visualIndustry}". ` +
-          `Devuelve SOLO JSON: {"approved":boolean,"reason_es":"máx 14 palabras en español"}`;
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 12_000);
-        const resp = await fetch('https://api.openai.com/v1/chat/completions', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: 'gpt-4o',
-            temperature: 0,
-            max_tokens: 140,
-            response_format: { type: 'json_object' },
-            messages: [
-              {
-                role: 'user',
-                content: [
-                  { type: 'text', text: prompt },
-                  { type: 'image_url', image_url: { url: thumbUrl, detail: 'low' } },
-                ],
-              },
-            ],
-          }),
-          signal: ctrl.signal,
-        });
-        clearTimeout(timer);
-        if (!resp.ok) {
-          return json({ ok: true, evaluated: false, approved: true, reason_es: `Visión temporalmente no disponible (${resp.status})`, cache_hit: false, cost_usd: 0 });
-        }
-        const data = await resp.json();
-        const pt = Number(data?.usage?.prompt_tokens || 360);
-        const ct = Number(data?.usage?.completion_tokens || 60);
-        const costUsd = computeGpt4oVisionCostUsd(pt, ct);
-        const parsed = JSON.parse(String(data?.choices?.[0]?.message?.content || '{}'));
-        const approved = Boolean(parsed.approved);
-        const reasonEs = String(parsed.reason_es || (approved ? 'Personas reales aprobadas' : 'Rechazado por Visión')).slice(0, 140);
-
-        if (clipKey && criteriaHash) {
-          await adminClient
-            .from('creative_agent_clip_vision_cache')
-            .upsert(
-              {
-                clip_key: clipKey,
-                criteria_hash: criteriaHash,
-                approved,
-                reason: reasonEs,
-                vision_cost_usd: costUsd,
-                metadata: { approved, reason_es: reasonEs },
-                checked_at: new Date().toISOString(),
-              },
-              { onConflict: 'clip_key,criteria_hash' },
-            );
-        }
-        return json({ ok: true, evaluated: true, approved, reason_es: reasonEs, cache_hit: false, cost_usd: costUsd });
-      } catch {
-        return json({ ok: true, evaluated: false, approved: true, reason_es: 'Tiempo de espera en Visión', cache_hit: false, cost_usd: 0 });
-      }
+      // Same phrase-matching Vision audit (and phrase-specific cache) as the Edge scene planner.
+      const check = await verifyStockCandidateWithVisionEdge({
+        adminClient,
+        clipKey,
+        imageUrl: thumbUrl,
+        sceneContext,
+        talentRegion,
+        visualIndustry,
+        avoidTerms,
+        strictHispanicOnly,
+      });
+      return json({
+        ok: true,
+        evaluated: Boolean(check.evaluated),
+        approved: Boolean(check.verdict.approved),
+        reason_es: check.verdict.reason_es,
+        cache_hit: check.cacheHit,
+        cost_usd: check.costUsd,
+      });
     }
 
     if (kind === 'qa_contact_sheet') {
@@ -2763,7 +2721,7 @@ Deno.serve(async (req) => {
           body: JSON.stringify({
             model: 'gpt-4o',
             temperature: 0,
-            max_tokens: 340,
+            max_tokens: 800,
             response_format: { type: 'json_object' },
             messages: [
               {
@@ -2797,7 +2755,15 @@ Deno.serve(async (req) => {
         const score = typeof parsed?.score === 'number' && Number.isFinite(parsed.score)
           ? Math.max(0, Math.min(100, Math.round(parsed.score)))
           : approved ? 92 : 55;
-        return json({ ok: true, evaluated: true, approved, score, blocking_es: blocking, warnings_es: warnings, cost_usd: costUsd });
+        // v4: pass through per-frame voice/image verdicts (phrase-by-phrase QA table)
+        const frames = Array.isArray(parsed?.frames)
+          ? parsed.frames.slice(0, 16).map((f: any) => ({
+              n: Number(f?.n) || 0,
+              seen_es: String(f?.seen_es || '').slice(0, 120),
+              matches: f?.matches === true ? true : f?.matches === false ? false : null,
+            }))
+          : undefined;
+        return json({ ok: true, evaluated: true, approved, score, blocking_es: blocking, warnings_es: warnings, cost_usd: costUsd, frames });
       } catch {
         return json({ ok: true, evaluated: false, approved: true, score: null, blocking_es: [], warnings_es: [], cost_usd: 0 });
       }

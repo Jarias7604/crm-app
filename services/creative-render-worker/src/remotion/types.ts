@@ -12,6 +12,13 @@ export interface SentenceTiming {
   end: number;
 }
 
+export interface ShotPlanEntry {
+  start_s: number;
+  scene_index: number;
+  /** 0 = establishing framing; 1+ = punch-in on the focus zone of the SAME scene clip. */
+  sub: number;
+}
+
 export interface NarrationTimings {
   voice: string;
   offset: number;
@@ -20,6 +27,8 @@ export interface NarrationTimings {
   total_duration: number;
   end_from_s: number;
   cut_times_s?: number[];
+  /** v4: one entry per visual shot, each locked to the phrase (scene) being spoken. */
+  shot_plan?: ShotPlanEntry[];
   sentences: SentenceTiming[];
   words: WordTiming[];
 }
@@ -132,7 +141,7 @@ export interface ReelCompositionProps {
   keywords: string[];
   photoDataUrls: string[];
   videoClipUrls?: string[];
-  sceneMedia?: Array<{ kind: 'video' | 'photo'; src: string }>;
+  sceneMedia?: Array<{ kind: 'video' | 'photo'; src: string; scene_index?: number }>;
   workflowDemo?: ReelWorkflowDemoProps;
   creativeFinish?: CreativeFinish;
   sceneDirectives?: ReelSceneDirectiveProps[];

@@ -530,6 +530,10 @@ def main() -> int:
         outro_duration_s=args.outro_duration,
         intro_cover_s=args.intro_cover,
     )
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252 (breaks "×", "ñ")
+    except Exception:
+        pass
     print(json.dumps(report, ensure_ascii=False))
     return 0
 

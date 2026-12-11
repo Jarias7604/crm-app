@@ -3013,7 +3013,7 @@ test('50. Parte 2 · Dynamic Qué evitar, industry isolation, ZERO hands/vectors
     MAX_VISION_CANDIDATES_PER_SCENE,
   } = await helpersPromise;
 
-  assert.equal(MAX_VISION_CANDIDATES_PER_SCENE, 3, 'Vision candidate cap MUST be 3 per scene');
+  assert.equal(MAX_VISION_CANDIDATES_PER_SCENE, 5, 'Vision candidate cap MUST be 5 per scene (v4 phrase match)');
 
   // 1) Exact long avoid clause MUST extract ALL visual/textual exclusions dynamically (never just 4 hardcoded words!)
   const longAvoidDirective =
@@ -3180,7 +3180,7 @@ assert.equal(resKitA.usedClipKeys.length, 2);
 assert.equal(new Set(resKitA.usedClipKeys).size, 2);
 assert.equal(resKitA.usedClipKeys[0], 'pixabay_video:103');
 assert.equal(resKitA.usedClipKeys[1], 'pixabay_video:104');
-assert.equal(resKitA.visionAudit.max_candidates_per_scene, 3);
+assert.equal(resKitA.visionAudit.max_candidates_per_scene, 5);
 assert.equal(resKitA.visionAudit.cache_hits, 1);
 assert.equal(resKitA.visionAudit.api_calls, 2);
 assert.equal(resKitA.visionAudit.estimated_cost_usd > 0, true);
@@ -3663,7 +3663,11 @@ test('55. Strict QA v3 (<90 block): exact brand spelling, full sentences, Montse
   assert.equal(requiresStrictHispanicTalent('Oficina ejecutiva internacional.'), false);
   const hStrict = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'dental', avoidTerms: ['jeringas'], strictHispanicOnly: true });
   const hNormal = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'dental', avoidTerms: ['jeringas'], strictHispanicOnly: false });
-  assert.equal(hStrict.startsWith('v3_'), true);
+  assert.equal(hStrict.startsWith('v4_'), true);
+  // v4: the same clip judged for two different phrases MUST land in different Vision cache buckets
+  const hPhraseA = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'dental', avoidTerms: [], sceneContext: 'FRASE: «mensajes repetitivos»' });
+  const hPhraseB = computeVisionCriteriaHash({ talentRegion: 'latam', visualIndustry: 'dental', avoidTerms: [], sceneContext: 'FRASE: «agenda llena»' });
+  assert.notEqual(hPhraseA, hPhraseB, 'Vision verdicts MUST be phrase-specific');
   assert.notEqual(hStrict, hNormal, 'strictHispanicOnly MUST produce a distinct Vision cache bucket');
 
   // 6. Account-wide recent clip history + Preview QA Gate blocking < 90 on brand drift / mid-sentence split

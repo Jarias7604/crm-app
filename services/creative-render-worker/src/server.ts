@@ -26,7 +26,7 @@ const PIXABAY_API_KEY = String(process.env.PIXABAY_API_KEY || '').trim();
 const OPENAI_API_KEY = String(process.env.OPENAI_API_KEY || '').trim();
 const SUPABASE_URL = String(process.env.SUPABASE_URL || '').trim().replace(/\/$/, '');
 const SUPABASE_SERVICE_ROLE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-const MAX_VISION_CANDIDATES_PER_SCENE = 3;
+const MAX_VISION_CANDIDATES_PER_SCENE = 5;
 
 export interface WorkerVisionCostAudit {
   max_candidates_per_scene: number;
@@ -581,9 +581,11 @@ function computeVisionCriteriaHashWorker(params: {
   visualIndustry?: string;
   avoidTerms?: string[];
   strictHispanicOnly?: boolean;
+  sceneContext?: string;
 }): string {
   const norm = {
-    v: 3,
+    v: 4,
+    sc: String(params.sceneContext || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 240),
     r: params.talentRegion === 'international' ? 'international' : 'latam',
     sh: params.strictHispanicOnly ? 1 : 0,
     i: String(params.visualIndustry || 'business').toLowerCase().trim(),
@@ -603,7 +605,7 @@ function computeVisionCriteriaHashWorker(params: {
     h2 ^= c + (i + 1) * 31;
     h2 = Math.imul(h2, 16777619);
   }
-  return `v3_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
+  return `v4_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
 }
 
 async function verifyStockCandidateWithVisionWorker(params: {
@@ -621,6 +623,7 @@ async function verifyStockCandidateWithVisionWorker(params: {
     visualIndustry: params.visualIndustry,
     avoidTerms: params.avoidTerms,
     strictHispanicOnly: Boolean(params.strictHispanicOnly),
+    sceneContext: params.sceneContext,
   });
   const memKey = `${params.clipKey}|${criteriaHash}`;
   const mem = workerVisionMemCache.get(memKey);
@@ -716,11 +719,12 @@ async function verifyStockCandidateWithVisionWorker(params: {
       ? 'Personas reales coherentes con Latinoamérica / audiencia hispana.'
       : 'Personas reales profesionales.';
   const prompt =
-    `Auditor visual de B-roll comercial. Contexto general: "${params.sceneContext.slice(0, 160)}". ` +
+    `Auditor visual ESTRICTO de B-roll para Reels. Escena (frase que dice la voz + lo que debe verse): "${params.sceneContext.slice(0, 240)}". ` +
     `Rubro visual: "${params.visualIndustry}". Personas: ${regionRule} PROHIBIDO: ${avoidSample}. ` +
-    `Rechaza (approved=false) SOLO si es ilustración/vector/pintura/caricatura, si muestra solo manos/teclado/objetos sin rostros reales visibles, si viola visualmente PROHIBIDO, o si el rubro es incompatible u oscuro/borroso. ` +
-    `Aprueba (approved=true) tomas reales y nítidas de personas reales en entorno coherente con "${params.visualIndustry}" aunque un solo cuadro no actúe literalmente cada verbo. ` +
-    `Devuelve SOLO JSON: {"approved":boolean,"reason_es":"máx 14 palabras en español"}`;
+    `Primero describe en what_is_seen_es lo que REALMENTE se ve. Luego RECHAZA (approved=false) si: (1) la imagen NO ilustra literalmente lo que dice la frase (ej. la frase habla de mensajes y se ve una hoja de números); ` +
+    `(2) render 3D, CGI, ilustración, vector o caricatura; (3) persona principal de espaldas; (4) aula escolar (salvo rubro education) o documentos/hojas de números sin que la frase los mencione; ` +
+    `(5) solo manos/objetos sin rostros, sala vacía, oscura o borrosa; (6) viola PROHIBIDO o el rubro es incompatible. ` +
+    `Devuelve SOLO JSON: {"what_is_seen_es":"máx 14 palabras","matches_phrase":boolean,"approved":boolean,"reason_es":"máx 14 palabras en español"}`;
 
   try {
     const ctrl = new AbortController();
@@ -758,7 +762,7 @@ async function verifyStockCandidateWithVisionWorker(params: {
     const costUsd = Number(((pt * 0.15 + ct * 0.6) / 1_000_000).toFixed(6));
     const parsed = JSON.parse(String(data?.choices?.[0]?.message?.content || '{}'));
     const result = {
-      approved: Boolean(parsed.approved),
+      approved: Boolean(parsed.approved) && parsed.matches_phrase !== false,
       reason_es: String(parsed.reason_es || (parsed.approved ? 'Personas reales aprobadas' : 'Rechazado por Visión')).slice(0, 140),
     };
     workerVisionMemCache.set(memKey, result);
@@ -1798,9 +1802,11 @@ export async function resolveMovingVideoClips(params: {
   visionProxyUrl?: string | null;
   strictHispanicOnly?: boolean;
   disableNetworkCatalogFallback?: boolean;
+  /** Legacy behaviour: fill a phrase with ANY unused catalog clip. Off by default (causes voice/image mismatch). */
+  allowUnrelatedCatalogFallback?: boolean;
 }): Promise<{
   clipUrls: string[];
-  sceneMedia: Array<{ kind: 'video' | 'photo'; src: string }>;
+  sceneMedia: Array<{ kind: 'video' | 'photo'; src: string; scene_index?: number }>;
   realCoverDataUrl: string | null;
   audit: SceneMediaAuditEntry[];
   usedClipKeys: string[];
@@ -1902,7 +1908,7 @@ export async function resolveMovingVideoClips(params: {
         visionProxyUrl: params.visionProxyUrl || null,
       }));
 
-  const sceneMedia: Array<{ kind: 'video' | 'photo'; src: string }> = [];
+  const sceneMedia: Array<{ kind: 'video' | 'photo'; src: string; scene_index?: number }> = [];
   const clipUrls: string[] = [];
   const audit: SceneMediaAuditEntry[] = [];
   let firstClipLocalPath: string | null = null;
@@ -1956,7 +1962,7 @@ export async function resolveMovingVideoClips(params: {
         if (norm) {
           usedPlannedUrls.add(slotOv.url);
           if (!firstClipLocalPath) firstClipLocalPath = norm.absPath;
-          sceneMedia.push({ kind: 'video', src: norm.localUrl });
+          sceneMedia.push({ kind: 'video', src: norm.localUrl , scene_index: i });
           clipUrls.push(norm.localUrl);
           audit.push({
             scene_index: i + 1,
@@ -1981,7 +1987,7 @@ export async function resolveMovingVideoClips(params: {
         if (photoData) {
           usedPlannedUrls.add(slotOv.url);
           if (i === 0 && !coverOverrideDataUrl) coverOverrideDataUrl = photoData;
-          sceneMedia.push({ kind: 'photo', src: photoData });
+          sceneMedia.push({ kind: 'photo', src: photoData , scene_index: i });
           audit.push({
             scene_index: i + 1,
             scene_role: role,
@@ -2005,7 +2011,7 @@ export async function resolveMovingVideoClips(params: {
 
     // If user selected a single custom_photo_url in Studio (without slot overrides), honor it in Opening Scene 0
     if (i === 0 && overrides.length === 0 && params.explicitUserPhotoDataUrl && targetDemoSceneIdx0 < 0) {
-      sceneMedia.push({ kind: 'photo', src: params.explicitUserPhotoDataUrl });
+      sceneMedia.push({ kind: 'photo', src: params.explicitUserPhotoDataUrl , scene_index: i });
       audit.push({
         scene_index: 1,
         scene_role: 'opening',
@@ -2061,7 +2067,7 @@ export async function resolveMovingVideoClips(params: {
             usedClipKeys.push(`url:${plannedUrlStr.slice(0, 140)}`);
           }
           if (!firstClipLocalPath) firstClipLocalPath = norm.absPath;
-          sceneMedia.push({ kind: 'video', src: norm.localUrl });
+          sceneMedia.push({ kind: 'video', src: norm.localUrl , scene_index: i });
           clipUrls.push(norm.localUrl);
           audit.push({
             scene_index: i + 1,
@@ -2100,7 +2106,7 @@ export async function resolveMovingVideoClips(params: {
             usedClipKeys.push(`url:${plannedUrlStr.slice(0, 140)}`);
           }
           if (i === 0 && !coverOverrideDataUrl) coverOverrideDataUrl = photoData;
-          sceneMedia.push({ kind: 'photo', src: photoData });
+          sceneMedia.push({ kind: 'photo', src: photoData , scene_index: i });
           audit.push({
             scene_index: i + 1,
             scene_role: role,
@@ -2152,7 +2158,7 @@ export async function resolveMovingVideoClips(params: {
     const allRejected: string[] = [];
     let chosenPix: { id: string; url: string; tags: string; score: number; usedQuery: string } | null = null;
     const searchFn = params.pixabaySearchOverride || (PIXABAY_API_KEY ? searchPixabayVideosLive : null);
-    const sceneCtx = `${sc.subject || ''} ${sc.action || ''} ${sc.visual_cue || ''} ${sc.narration || ''}`.trim();
+    const sceneCtx = `FRASE: «${String(sc.narration || '').trim()}» | DEBE VERSE: ${[sc.visual_cue, sc.subject, sc.action].filter(Boolean).join('; ')}`.trim();
 
     if (searchFn) {
       const candidatePool: Array<{ id: string; url: string; thumbnail?: string; tags: string; score: number; usedQuery: string; isRecent: boolean }> = [];
@@ -2251,7 +2257,7 @@ export async function resolveMovingVideoClips(params: {
       });
       if (norm) {
         if (!firstClipLocalPath) firstClipLocalPath = norm.absPath;
-        sceneMedia.push({ kind: 'video', src: norm.localUrl });
+        sceneMedia.push({ kind: 'video', src: norm.localUrl , scene_index: i });
         clipUrls.push(norm.localUrl);
         audit.push({
           scene_index: i + 1,
@@ -2282,6 +2288,9 @@ export async function resolveMovingVideoClips(params: {
         return Boolean(meta?.actions.includes(sceneActionIntent));
       });
       if (actionMatchedUnused) return { url: actionMatchedUnused, actionVerified: true };
+      // v4: NEVER drop an unrelated catalog clip on a phrase (voice/image mismatch). The Reel holds the
+      // previous phrase's verified shot with a punch-in instead, and the audit flags the scene for review.
+      if (!params.allowUnrelatedCatalogFallback) return null;
       const anyUnused = semanticCandidates.find((u) => !usedMixkitUrls.has(u) && !usedPlannedUrls.has(u));
       if (anyUnused) {
         const meta = AUDITED_BRIGHT_CLIP_CATALOG.find((c) => c.url === anyUnused);
@@ -2324,7 +2333,7 @@ export async function resolveMovingVideoClips(params: {
       if (norm) {
         normalizedUrlCache.set(mixkitPick, norm);
         if (!firstClipLocalPath) firstClipLocalPath = norm.absPath;
-        sceneMedia.push({ kind: 'video', src: norm.localUrl });
+        sceneMedia.push({ kind: 'video', src: norm.localUrl , scene_index: i });
         clipUrls.push(norm.localUrl);
         audit.push({
           scene_index: i + 1,
@@ -2349,8 +2358,24 @@ export async function resolveMovingVideoClips(params: {
     }
 
     // 4) Final approved local brand photography fallback (STRICTLY unique per slot!)
-    const freshStock = approvedBrandPhotos.find((s) => !usedStockFiles.has(s.file));
+    const freshStock = sceneMedia.length === 0 ? approvedBrandPhotos.find((s) => !usedStockFiles.has(s.file)) : undefined;
     if (!freshStock) {
+      audit.push({
+        scene_index: i + 1,
+        scene_role: role,
+        scene_action_intent: sceneActionIntent,
+        action_match_verified: false,
+        needs_user_media_review: true,
+        narration_excerpt: narrationExcerpt,
+        search_query: primaryQuery,
+        fallback_queries_tried: queriesTried,
+        pixabay_hits_total: totalPixHits,
+        pixabay_rejected_reasons: allRejected,
+        selected_source: 'approved_brand_media',
+        selected_candidate: '(hold_previous_phrase_shot)',
+        final_mp4_clip: 'hold_previous_phrase_shot',
+        fallback_reason: 'no_clip_matched_phrase_held_previous_shot_with_punch_in',
+      });
       // Do NOT duplicate an already-used photo inside the same reel!
       continue;
     }
@@ -2358,7 +2383,7 @@ export async function resolveMovingVideoClips(params: {
     usedClipKeys.push(`stock_photo:${freshStock.file}`);
     const absStock = path.join(STOCK_DIR, freshStock.file);
     const dataUrl = fs.existsSync(absStock) ? fileToDataUrl(absStock, 'image/jpeg') : '';
-    sceneMedia.push({ kind: 'photo', src: dataUrl });
+    sceneMedia.push({ kind: 'photo', src: dataUrl , scene_index: i });
     audit.push({
       scene_index: i + 1,
       scene_role: role,
@@ -2739,6 +2764,7 @@ export async function renderReelJob(body: any): Promise<{
   videoMetadata: VideoMetadataProbe;
   usedClipKeys: string[];
   visionAudit: WorkerVisionCostAudit;
+  phraseShots: PhraseShot[];
 }> {
   const jobId = String(body.job_id || `local_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');
   const companyId = String(body.company_id || '').trim();
@@ -2964,10 +2990,10 @@ export async function renderReelJob(body: any): Promise<{
       : explicitUserPhotoDataUrl;
 
   const desiredAudioDurS = Number(timings?.total_duration || body.duration_seconds || brief?.duration_seconds || 15);
-  const agileShotCount = Math.max(
-    rawScenes.length,
-    Math.min(14, Math.max(6, Math.ceil(Math.max(12, desiredAudioDurS - 2) / 2.6))),
-  );
+  // v4: exactly ONE verified media per spoken phrase. Agile pacing now comes from phrase-locked cuts +
+  // punch-in sub-shots of the SAME clip (timings.shot_plan), never from extra clips of other phrases.
+  void desiredAudioDurS;
+  const agileShotCount = Math.max(1, rawScenes.length);
   const recentBrandClipKeys: string[] = Array.isArray(body.recent_brand_clip_keys)
     ? body.recent_brand_clip_keys.map(String).filter(Boolean)
     : [];
@@ -3227,7 +3253,134 @@ export async function renderReelJob(body: any): Promise<{
     videoMetadata,
     usedClipKeys: clipResult.usedClipKeys,
     visionAudit: clipResult.visionAudit,
+    phraseShots: buildPhraseShotsFromTimings(timings, finalOut === finalMp4Path ? 0 : 0.9, clipResult.audit),
   };
+}
+
+export interface PhraseShot {
+  n: number;
+  scene_index: number;
+  phrase: string;
+  /** Second (in the FINAL mp4) at the middle of the phrase, where the QA frame is sampled. */
+  sample_s: number;
+  media_label: string;
+}
+
+export interface PhraseMatchRow {
+  n: number;
+  phrase: string;
+  seen_es: string;
+  matches: boolean | null;
+  media_label: string;
+}
+
+/** One QA sample per spoken phrase (middle of the phrase), shifted by the intro cover if any. */
+export function buildPhraseShotsFromTimings(
+  timings: { offset?: number; end_from_s?: number; sentences?: Array<{ index: number; text: string; start: number; end: number }> } | null,
+  introShiftS: number,
+  audit?: SceneMediaAuditEntry[],
+): PhraseShot[] {
+  const off = Number(timings?.offset ?? 0.25);
+  const endS = Number(timings?.end_from_s ?? Number.POSITIVE_INFINITY);
+  const sents = Array.isArray(timings?.sentences) ? timings!.sentences : [];
+  return sents
+    .filter((s) => String(s?.text || '').trim() && off + Number(s.start) < endS - 0.4)
+    .slice(0, 16)
+    .map((s, k) => {
+      const a = Number(s.start) + off;
+      const b = Math.min(Number(s.end) + off, endS);
+      const au = (audit || []).find((x) => x.scene_index === Number(s.index) + 1);
+      return {
+        n: k + 1,
+        scene_index: Number(s.index),
+        phrase: String(s.text).trim(),
+        sample_s: Number((introShiftS + a + Math.max(0.3, (b - a) * 0.5)).toFixed(2)),
+        media_label: au ? `${au.selected_source}: ${String(au.selected_candidate || '').slice(0, 80)}` : '',
+      };
+    });
+}
+
+/**
+ * v4 VOICE/IMAGE MATCH QA: samples one real frame of the final MP4 in the middle of EACH spoken phrase,
+ * and asks Vision whether that frame illustrates the phrase. Any mismatch BLOCKS delivery.
+ */
+async function auditPhraseFramesWithVision(params: {
+  mp4Path: string;
+  outDir: string;
+  shots: PhraseShot[];
+  brandName: string;
+  visionProxyUrl?: string | null;
+}): Promise<{ evaluated: boolean; rows: PhraseMatchRow[]; cost_usd: number }> {
+  const rows: PhraseMatchRow[] = params.shots.map((s) => ({ n: s.n, phrase: s.phrase, seen_es: '', matches: null, media_label: s.media_label }));
+  const canUseProxy = !OPENAI_API_KEY && Boolean(params.visionProxyUrl && params.visionProxyUrl.startsWith('https://') && WORKER_SECRET);
+  if (params.shots.length === 0 || (!OPENAI_API_KEY && !canUseProxy)) return { evaluated: false, rows, cost_usd: 0 };
+  try {
+    fs.mkdirSync(params.outDir, { recursive: true });
+    for (const s of params.shots) {
+      await execFileAsync(FFMPEG_BIN, [
+        '-y', '-v', 'error', '-ss', String(s.sample_s), '-i', params.mp4Path, '-frames:v', '1',
+        '-vf', 'scale=270:480', '-q:v', '3', path.join(params.outDir, `pf_${String(s.n).padStart(2, '0')}.jpg`),
+      ]);
+    }
+    const cols = 4;
+    const rowsN = Math.max(1, Math.ceil(params.shots.length / cols));
+    const sheetPath = path.join(params.outDir, 'phrase_sheet.jpg');
+    await execFileAsync(FFMPEG_BIN, [
+      '-y', '-v', 'error', '-framerate', '1', '-start_number', '1', '-i', path.join(params.outDir, 'pf_%02d.jpg'),
+      '-vf', `tile=${cols}x${rowsN}:padding=6:color=white`, '-frames:v', '1', '-q:v', '3', sheetPath,
+    ]);
+    if (!fs.existsSync(sheetPath)) return { evaluated: false, rows, cost_usd: 0 };
+    const dataUrl = `data:image/jpeg;base64,${fs.readFileSync(sheetPath).toString('base64')}`;
+    const prompt = [
+      'Eres auditor ESTRICTO de correspondencia VOZ-IMAGEN para Reels comerciales.',
+      `La imagen es una cuadrícula de ${params.shots.length} cuadros (de izquierda a derecha, de arriba a abajo). Cada cuadro se tomó mientras la voz decía la frase indicada:`,
+      ...params.shots.map((s) => `Cuadro ${s.n}: «${s.phrase}»`),
+      `Ignora subtítulos, logos y textos sobrepuestos; evalúa la TOMA de fondo. Una captura real de la plataforma "${params.brandName}" coincide si la frase habla del producto, la app o la plataforma.`,
+      'Para CADA cuadro: describe en seen_es lo que realmente se ve (máx 12 palabras) y marca matches=true SOLO si un espectador que oye la frase entiende de inmediato por qué se muestra esa toma. Una toma genérica (reunión cualquiera, hoja de números, aula) para una frase concreta es matches=false.',
+      'Responde SOLO JSON: {"frames":[{"n":1,"seen_es":"...","matches":true}], "approved": true|false, "score": 0..100, "blocking_es": [], "warnings_es": []}',
+    ].join(String.fromCharCode(10));
+    let parsed: any = null;
+    let costUsd = 0;
+    if (canUseProxy && params.visionProxyUrl) {
+      const pRes = await fetch(params.visionProxyUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-creative-worker-secret': WORKER_SECRET },
+        body: JSON.stringify({ action: 'worker_vision_eval', kind: 'qa_contact_sheet', sheet_data_url: dataUrl, prompt }),
+      });
+      if (!pRes.ok) return { evaluated: false, rows, cost_usd: 0 };
+      parsed = await pRes.json();
+      if (!parsed?.evaluated) return { evaluated: false, rows, cost_usd: 0 };
+      costUsd = Number(parsed?.cost_usd || 0);
+    } else {
+      const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gpt-4o',
+          temperature: 0,
+          max_tokens: 700,
+          response_format: { type: 'json_object' },
+          messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: dataUrl, detail: 'high' } }] }],
+        }),
+      });
+      if (!resp.ok) return { evaluated: false, rows, cost_usd: 0 };
+      const payload: any = await resp.json();
+      parsed = JSON.parse(String(payload?.choices?.[0]?.message?.content || '{}'));
+      costUsd = Number(((Number(payload?.usage?.prompt_tokens || 1200) * 2.5 + Number(payload?.usage?.completion_tokens || 200) * 10) / 1_000_000).toFixed(6));
+    }
+    const frames: any[] = Array.isArray(parsed?.frames) ? parsed.frames : [];
+    if (frames.length === 0) return { evaluated: false, rows, cost_usd: costUsd };
+    for (const f of frames) {
+      const r = rows.find((x) => x.n === Number(f?.n));
+      if (!r) continue;
+      r.seen_es = String(f?.seen_es || '').slice(0, 120);
+      r.matches = f?.matches === true ? true : f?.matches === false ? false : null;
+    }
+    return { evaluated: true, rows, cost_usd: costUsd };
+  } catch (err: any) {
+    console.warn('[render-worker] Phrase/frame Vision QA skipped:', err?.message || err);
+    return { evaluated: false, rows, cost_usd: 0 };
+  }
 }
 
 export interface PostRenderQaReport {
@@ -3241,6 +3394,8 @@ export interface PostRenderQaReport {
   frame_paths: string[];
   contact_sheet_path: string | null;
   contact_sheet_url?: string | null;
+  /** v4: phrase | what is seen | matches? — one row per spoken phrase of the final MP4. */
+  phrase_match_table?: PhraseMatchRow[];
   vision_qa: {
     evaluated: boolean;
     approved: boolean;
@@ -3436,6 +3591,7 @@ export async function runPostRenderQaGate(params: {
   attempts: number;
   visionProxyUrl?: string | null;
   skipVisionSheetAudit?: boolean;
+  phraseShots?: PhraseShot[];
 }): Promise<PostRenderQaReport> {
   const qaOutDir = path.join(params.workDir, `qa_attempt_${params.attempts}`);
   const { stdout } = await execFileAsync(
@@ -3600,6 +3756,39 @@ export async function runPostRenderQaGate(params: {
     warnings.push(...visionRes.warnings_es);
   }
 
+  // Strict Check 5 (v4): what the voice says MUST be what the viewer sees, phrase by phrase.
+  let phraseTable: PhraseMatchRow[] | undefined;
+  if (!params.skipVisionSheetAudit && Array.isArray(params.phraseShots) && params.phraseShots.length > 0) {
+    const pf = await auditPhraseFramesWithVision({
+      mp4Path: params.mp4Path,
+      outDir: path.join(qaOutDir, 'phrase_frames'),
+      shots: params.phraseShots,
+      brandName: params.brandName,
+      visionProxyUrl: params.visionProxyUrl || null,
+    });
+    phraseTable = pf.rows;
+    if (pf.evaluated) {
+      params.visionAudit.qa_sheet_calls = (params.visionAudit.qa_sheet_calls || 0) + 1;
+      params.visionAudit.qa_sheet_cost_usd = Number(((params.visionAudit.qa_sheet_cost_usd || 0) + pf.cost_usd).toFixed(5));
+      params.visionAudit.estimated_cost_usd = Number(((params.visionAudit.estimated_cost_usd || 0) + pf.cost_usd).toFixed(5));
+      const bad = pf.rows.filter((r) => r.matches === false);
+      checks.push({
+        id: 'voice_image_match',
+        label: 'Lo que dice la voz es lo que se ve (frase por frase)',
+        ok: bad.length === 0,
+        detail: bad.length === 0 ? `${pf.rows.length}/${pf.rows.length} frases coinciden` : `${bad.length} de ${pf.rows.length} frases no coinciden`,
+      });
+      if (bad.length > 0) {
+        deterministicPenalty += 12 * bad.length;
+        for (const r of bad.slice(0, 3)) {
+          blocking.push(`La imagen no coincide con la voz en la frase ${r.n} («${r.phrase.slice(0, 70)}»): se ve ${r.seen_es || 'otra cosa'}.`);
+        }
+      }
+    } else {
+      warnings.push('No se pudo verificar con Visión la correspondencia voz-imagen frase por frase.');
+    }
+  }
+
   const techScore = typeof tech.score === 'number' ? tech.score : 0;
   const blended =
     visionRes.evaluated && typeof visionRes.score === 'number'
@@ -3628,6 +3817,7 @@ export async function runPostRenderQaGate(params: {
     metrics: tech.metrics || {},
     frame_paths: Array.isArray(tech.frame_paths) ? tech.frame_paths : [],
     contact_sheet_path: tech.contact_sheet_path || null,
+    phrase_match_table: phraseTable,
     vision_qa: {
       evaluated: visionRes.evaluated,
       approved: visionRes.approved,
@@ -4199,6 +4389,7 @@ app.post('/render-reel', async (req, res) => {
       recentAccountClipKeys: recentAccountKeysInitial,
       avoidTerms: avoidTermsForQa,
       visionAudit: rendered.visionAudit,
+      phraseShots: rendered.phraseShots,
       visionProxyUrl: typeof callback_url === 'string' && callback_url.startsWith('https://') ? callback_url : null,
       attempts: 1,
     });
@@ -4251,6 +4442,7 @@ app.post('/render-reel', async (req, res) => {
         recentAccountClipKeys: recentAccountKeysInitial,
         avoidTerms: avoidTermsForQa,
         visionAudit: rendered.visionAudit,
+        phraseShots: rendered.phraseShots,
         visionProxyUrl: typeof callback_url === 'string' && callback_url.startsWith('https://') ? callback_url : null,
         attempts: 2,
       });

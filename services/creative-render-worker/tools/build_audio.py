@@ -271,6 +271,46 @@ def compute_agile_cut_times(off: float, end_s: float, min_shot: float = 2.0, ide
     return [round(float(off) + i * step, 3) for i in range(1, n_shots)]
 
 
+def compute_scene_shot_plan(sentences, words, off: float, end_s: float, max_shot: float = 4.2) -> list:
+    """v4 phrase-locked shots: one cut at the START of every spoken phrase (scene) so the image always
+    shows what the voice is saying. Long phrases get a punch-in sub-shot of the SAME scene at a word
+    boundary (prefer after a comma) near the middle, so pacing stays agile without changing subject."""
+    plan = []
+    sents = [s for s in (sentences or []) if str(s.get("text") or "").strip()]
+    if not sents:
+        return plan
+    for k, s in enumerate(sents):
+        idx = int(s.get("index", k))
+        s_start = off + float(s.get("start") or 0.0)
+        s_end = off + float(s.get("end") or 0.0)
+        if s_start >= end_s - 0.6:
+            break
+        shot_start = 0.0 if k == 0 else round(max(0.0, s_start - 0.04), 3)
+        plan.append({"start_s": shot_start, "scene_index": idx, "sub": 0})
+        dur = min(s_end, end_s) - s_start
+        n_sub = int(dur // max_shot)
+        if n_sub <= 0:
+            continue
+        s_words = [w for w in (words or []) if int(w.get("s", -1)) == idx]
+        if len(s_words) < 4:
+            continue
+        for j in range(1, n_sub + 1):
+            target = s_start + dur * j / (n_sub + 1)
+            best, best_score = None, None
+            for wi in range(1, len(s_words)):
+                w = s_words[wi]
+                ws = off + float(w.get("start") or 0.0)
+                if ws - s_start < 1.4 or (min(s_end, end_s) - ws) < 1.4:
+                    continue
+                prev_txt = str(s_words[wi - 1].get("text") or "")
+                score = abs(ws - target) - (0.45 if prev_txt.endswith((",", ";", ":")) else 0.0)
+                if best_score is None or score < best_score:
+                    best, best_score = ws, score
+            if best is not None and best - plan[-1]["start_s"] >= 1.4:
+                plan.append({"start_s": round(best - 0.03, 3), "scene_index": idx, "sub": j})
+    return plan
+
+
 def resolve_music_mood_by_finish(music_mood: str, creative_finish: str) -> str:
     """When music_mood is 'auto' or empty, selects soundtrack energy directly from creative_finish."""
     m = str(music_mood or "").strip().lower()
@@ -1231,7 +1271,11 @@ async def main():
     total_dur = round((total_voice_dur + off + tail) * 30.0) / 30.0
     # Closing card starts right as spoken narration finishes so closing card stays <= 2.0s!
     end_s = max(2.0, min(total_dur - 1.55, total_voice_dur + off - 0.10))
-    cut_times_s = compute_agile_cut_times(off, end_s, min_shot=2.0, ideal_shot=2.5)
+    shot_plan = compute_scene_shot_plan(sentences_out, words_out, off, end_s)
+    if len(shot_plan) >= 2:
+        cut_times_s = [p["start_s"] for p in shot_plan[1:]]
+    else:
+        cut_times_s = compute_agile_cut_times(off, end_s, min_shot=2.0, ideal_shot=2.5)
 
     timings = {
         "voice": voice_engine_label if use_continuous else voice,
@@ -1241,6 +1285,7 @@ async def main():
         "total_duration": round(total_dur, 4),
         "end_from_s": round(end_s, 4),
         "cut_times_s": cut_times_s,
+        "shot_plan": shot_plan,
         "sentences": sentences_out,
         "words": words_out,
     }

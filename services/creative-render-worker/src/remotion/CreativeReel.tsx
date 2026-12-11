@@ -2782,6 +2782,7 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
     outroStartFrame,
     fps,
     cutTimesS: timings.cut_times_s,
+    shotPlan: timings.shot_plan,
   });
 
   return (
@@ -2793,9 +2794,9 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
           return (
             <Sequence key={i} from={seg.from} durationInFrames={len}>
               {seg.video ? (
-                <MovingVideoShot src={seg.video} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+                <MovingVideoShot src={seg.video} len={len} zoomIn={seg.zoomIn} first={i === 0} focus={seg.focus} startFrom={seg.startFrom} />
               ) : (
-                <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+                <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} focus={seg.focus} />
               )}
             </Sequence>
           );
@@ -2936,6 +2937,7 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
     outroStartFrame,
     fps,
     cutTimesS: timings.cut_times_s,
+    shotPlan: timings.shot_plan,
   });
 
   return (
@@ -2945,7 +2947,7 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
           const len = Math.max(15, seg.to - seg.from);
           return (
             <Sequence key={i} from={seg.from} durationInFrames={len}>
-              {seg.video ? <MovingVideoShot src={seg.video} len={len} zoomIn={seg.zoomIn} first={i === 0} /> : <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} />}
+              {seg.video ? <MovingVideoShot src={seg.video} len={len} zoomIn={seg.zoomIn} first={i === 0} focus={seg.focus} startFrom={seg.startFrom} /> : <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} focus={seg.focus} />}
             </Sequence>
           );
         })}
@@ -3077,6 +3079,7 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
     outroStartFrame,
     fps,
     cutTimesS: timings.cut_times_s,
+    shotPlan: timings.shot_plan,
   });
 
   const pillOp = Math.min(
@@ -3128,9 +3131,9 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
             return (
               <Sequence key={i} from={seg.from} durationInFrames={len}>
                 {seg.video ? (
-                  <MovingVideoShot src={seg.video} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+                  <MovingVideoShot src={seg.video} len={len} zoomIn={seg.zoomIn} first={i === 0} focus={seg.focus} startFrom={seg.startFrom} />
                 ) : (
-                  <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+                  <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} focus={seg.focus} />
                 )}
               </Sequence>
             );
@@ -3275,6 +3278,7 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
     outroStartFrame,
     fps,
     cutTimesS: timings.cut_times_s,
+    shotPlan: timings.shot_plan,
   });
 
   const hookEndFrame =
@@ -3330,9 +3334,9 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
             return (
               <Sequence key={i} from={seg.from} durationInFrames={len}>
                 {seg.video ? (
-                  <MovingVideoShot src={seg.video} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+                  <MovingVideoShot src={seg.video} len={len} zoomIn={seg.zoomIn} first={i === 0} focus={seg.focus} startFrom={seg.startFrom} />
                 ) : (
-                  <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} />
+                  <PhotoShot src={seg.photo} len={len} zoomIn={seg.zoomIn} first={i === 0} focus={seg.focus} />
                 )}
               </Sequence>
             );
@@ -3417,16 +3421,20 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
   );
 };
 
-const MovingVideoShot: React.FC<{ src: string; len: number; zoomIn: boolean; first: boolean }> = ({
+const MovingVideoShot: React.FC<{ src: string; len: number; zoomIn: boolean; first: boolean; focus?: number; startFrom?: number }> = ({
   src,
   len,
   zoomIn,
   first,
+  focus = 0,
+  startFrom = 0,
 }) => {
   const f = useCurrentFrame();
   const k = f / Math.max(1, len);
   // Smooth continuous Ken Burns + subtle horizontal pan on EVERY video shot!
-  const scale = zoomIn ? 1.04 + 0.11 * k : 1.15 - 0.11 * k;
+  // focus>0 = punch-in on the focus zone (faces/action, upper-center third) of the SAME phrase clip.
+  const focusMul = 1 + 0.2 * Math.max(0, focus);
+  const scale = (zoomIn ? 1.04 + 0.11 * k : 1.15 - 0.11 * k) * focusMul;
   const tx = (zoomIn ? -1 : 1) * 22 * k;
   const fadeIn = first ? 1 : interpolate(f, [0, 8], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   const fadeOut = interpolate(f, [Math.max(10, len - 8), len], [1, 0], {
@@ -3438,6 +3446,7 @@ const MovingVideoShot: React.FC<{ src: string; len: number; zoomIn: boolean; fir
       <OffthreadVideo
         src={src}
         muted
+        startFrom={Math.max(0, Math.round(startFrom))}
         style={{
           width: '100%',
           height: '100%',
@@ -3445,22 +3454,24 @@ const MovingVideoShot: React.FC<{ src: string; len: number; zoomIn: boolean; fir
           objectPosition: '50% 18%',
           filter: 'brightness(1.08) contrast(1.05) saturate(1.10)',
           transform: `translateX(${tx}px) scale(${scale})`,
+          transformOrigin: focus > 0 ? '50% 34%' : '50% 50%',
         }}
       />
     </AbsoluteFill>
   );
 };
 
-const PhotoShot: React.FC<{ src: string; len: number; zoomIn: boolean; first: boolean }> = ({
+const PhotoShot: React.FC<{ src: string; len: number; zoomIn: boolean; first: boolean; focus?: number }> = ({
   src,
   len,
   zoomIn,
   first,
+  focus = 0,
 }) => {
   const f = useCurrentFrame();
   const k = f / Math.max(1, len);
   // Smooth continuous Ken Burns + horizontal pan on EVERY real photograph!
-  const scale = zoomIn ? 1.04 + 0.12 * k : 1.16 - 0.12 * k;
+  const scale = (zoomIn ? 1.04 + 0.12 * k : 1.16 - 0.12 * k) * (1 + 0.2 * Math.max(0, focus));
   const tx = (zoomIn ? -1 : 1) * 24 * k;
   const fadeIn = first ? 1 : interpolate(f, [0, 8], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   const fadeOut = interpolate(f, [Math.max(10, len - 8), len], [1, 0], {

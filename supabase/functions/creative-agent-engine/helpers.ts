@@ -1511,7 +1511,8 @@ export function extractExplicitCtaFromBrief(params: {
   };
 }
 
-export const MAX_VISION_CANDIDATES_PER_SCENE = 3;
+// v4: each candidate must ALSO literally illustrate the spoken phrase, so allow a few more checks per scene.
+export const MAX_VISION_CANDIDATES_PER_SCENE = 5;
 
 export interface VisionCandidateVerdict {
   approved: boolean;
@@ -1552,9 +1553,12 @@ export function computeVisionCriteriaHash(params: {
   visualIndustry?: string;
   avoidTerms?: string[];
   strictHispanicOnly?: boolean;
+  /** v4: the exact spoken phrase + visual description of THIS scene. A clip approved for one phrase is NOT approved for another. */
+  sceneContext?: string;
 }): string {
   const norm = {
-    v: 3,
+    v: 4,
+    sc: String(params.sceneContext || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 240),
     r: params.talentRegion === 'international' ? 'international' : 'latam',
     sh: params.strictHispanicOnly ? 1 : 0,
     i: String(params.visualIndustry || 'business').toLowerCase().trim(),
@@ -1578,7 +1582,7 @@ export function computeVisionCriteriaHash(params: {
     h2 ^= c + ((i + 1) * 31);
     h2 = Math.imul(h2, 16777619);
   }
-  return `v3_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
+  return `v4_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
 }
 
 export function computeGpt4oVisionCostUsd(promptTokens?: number | null, completionTokens?: number | null): number {

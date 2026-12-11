@@ -107,39 +107,96 @@ export function chunkKaraokeWords(
 }
 
 export function buildAgileShotSegments(params: {
-  explicitMedia: Array<{ kind: 'video' | 'photo'; src: string }>;
+  explicitMedia: Array<{ kind: 'video' | 'photo'; src: string; scene_index?: number }>;
   videos: string[];
   photos: string[];
   outroStartFrame: number;
   fps: number;
   cutTimesS?: number[];
-}): Array<{ from: number; to: number; video: string | null; photo: string; zoomIn: boolean }> {
-  const { explicitMedia, videos, photos, outroStartFrame, fps, cutTimesS } = params;
-  const mediaPool: Array<{ video: string | null; photo: string }> =
+  shotPlan?: Array<{ start_s: number; scene_index: number; sub: number }>;
+}): Array<{ from: number; to: number; video: string | null; photo: string; zoomIn: boolean; focus: number; startFrom: number; sceneIndex: number }> {
+  const { explicitMedia, videos, photos, outroStartFrame, fps, cutTimesS, shotPlan } = params;
+  const mediaPool: Array<{ video: string | null; photo: string; sceneIndex: number | null }> =
     explicitMedia.length > 0
       ? explicitMedia.map((m, idx) => ({
           video: m.kind === 'video' ? m.src : null,
           photo: m.kind === 'photo' ? m.src : photos[idx % Math.max(1, photos.length)] || '',
+          sceneIndex: Number.isFinite(Number(m.scene_index)) ? Number(m.scene_index) : null,
         }))
       : videos.length > 0
-        ? videos.map((v, idx) => ({ video: v, photo: photos[idx % Math.max(1, photos.length)] || '' }))
-        : [{ video: null, photo: photos[0] || '' }];
+        ? videos.map((v, idx) => ({ video: v, photo: photos[idx % Math.max(1, photos.length)] || '', sceneIndex: null }))
+        : [{ video: null, photo: photos[0] || '', sceneIndex: null }];
 
   const totalBodyFrames = Math.max(Math.round(fps * 3), outroStartFrame + 6);
-  const minShotFrames = Math.round(fps * 1.9);
-  const idealShotFrames = Math.round(fps * 2.5);
+  const minShotFrames = Math.round(fps * 1.2);
 
+  // v4 PHRASE-LOCKED SHOTS: every cut happens exactly when the voice starts a new phrase, and the
+  // shot shows the media resolved FOR THAT phrase (never the next/previous scene's clip).
+  const plan = Array.isArray(shotPlan)
+    ? shotPlan
+        .map((p) => ({
+          from: Math.max(0, Math.round(Number(p.start_s) * fps)),
+          scene: Math.max(0, Math.floor(Number(p.scene_index) || 0)),
+          sub: Math.max(0, Math.floor(Number(p.sub) || 0)),
+        }))
+        .filter((p) => Number.isFinite(p.from) && p.from < totalBodyFrames - minShotFrames)
+        .sort((x, y) => x.from - y.from)
+    : [];
+  if (plan.length >= 1 && explicitMedia.length > 0) {
+    const hasSceneTags = mediaPool.some((m) => m.sceneIndex !== null);
+    const mediaForScene = (scene: number) => {
+      if (hasSceneTags) {
+        const exact = mediaPool.find((m) => m.sceneIndex === scene);
+        if (exact) return exact;
+        // No verified media for this phrase: hold the closest PREVIOUS phrase's shot (punch-in) instead of an unrelated clip.
+        const prev = mediaPool
+          .filter((m) => m.sceneIndex !== null && (m.sceneIndex as number) < scene)
+          .sort((x, y) => (y.sceneIndex as number) - (x.sceneIndex as number))[0];
+        return prev || mediaPool[0];
+      }
+      return mediaPool[Math.min(scene, mediaPool.length - 1)];
+    };
+    const kept: typeof plan = [];
+    for (const p of plan) {
+      if (kept.length === 0) {
+        kept.push({ ...p, from: 0 });
+        continue;
+      }
+      if (p.from - kept[kept.length - 1].from >= minShotFrames) kept.push(p);
+    }
+    let lastSceneStart = 0;
+    return kept.map((p, idx) => {
+      const nextF = idx + 1 < kept.length ? kept[idx + 1].from : totalBodyFrames;
+      if (p.sub === 0) lastSceneStart = p.from;
+      const m = mediaForScene(p.scene);
+      const isNewScene = p.sub === 0;
+      return {
+        from: idx === 0 ? 0 : Math.max(0, p.from - (isNewScene ? 4 : 0)),
+        to: idx + 1 < kept.length ? nextF + (kept[idx + 1].sub === 0 ? 4 : 0) : totalBodyFrames + 6,
+        video: m.video,
+        photo: m.photo,
+        zoomIn: (p.scene + p.sub) % 2 === 0,
+        focus: Math.min(2, p.sub),
+        // Sub-shots continue the SAME clip where it was (no restart), just tighter on the focus zone.
+        startFrom: isNewScene ? 0 : Math.max(0, p.from - lastSceneStart),
+        sceneIndex: p.scene,
+      };
+    });
+  }
+
+  const idealShotFrames = Math.round(fps * 2.5);
+  const legacyMinShotFrames = Math.round(fps * 1.9);
   const validCuts = Array.isArray(cutTimesS)
     ? cutTimesS
         .map((s) => Math.round(Number(s) * fps))
-        .filter((f) => Number.isFinite(f) && f >= minShotFrames && f <= totalBodyFrames - minShotFrames)
+        .filter((f) => Number.isFinite(f) && f >= legacyMinShotFrames && f <= totalBodyFrames - legacyMinShotFrames)
         .sort((a, b) => a - b)
     : [];
 
   const boundaries: number[] = [0];
   if (validCuts.length >= 2) {
     for (const c of validCuts) {
-      if (c - boundaries[boundaries.length - 1] >= minShotFrames) {
+      if (c - boundaries[boundaries.length - 1] >= legacyMinShotFrames) {
         boundaries.push(c);
       }
     }
@@ -165,6 +222,9 @@ export function buildAgileShotSegments(params: {
       video: picked.video,
       photo: picked.photo,
       zoomIn: idx % 2 === 0,
+      focus: 0,
+      startFrom: 0,
+      sceneIndex: picked.sceneIndex ?? idx,
     };
   });
 }
