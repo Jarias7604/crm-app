@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Loader2, Palette, Plus, ShieldCheck, Sparkles, Trash2, Upload, Volume2, X } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Film, Globe, Image as ImageIcon, Loader2, Palette, Plus, ShieldCheck, Sparkles, Trash2, Upload, Volume2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { SecurityHelpTip } from '../ui/SecurityHelpTip';
 import { ModernSelect } from './ModernSelect';
@@ -7,6 +7,7 @@ import {
   creativeAgentService,
   type BrandPronunciationRule,
   type CreativeBrandKit,
+  type CreativeCustomPhotoItem,
 } from '../../services/creativeAgentService';
 import {
   deriveHarmonyFromPrimary,
@@ -21,6 +22,7 @@ interface BrandKitModalProps {
   saving?: boolean;
   onClose: () => void;
   onSave: (kit: Partial<CreativeBrandKit>) => Promise<void>;
+  onAssetsChanged?: () => void;
 }
 
 const PRESET_PALETTES = [
@@ -33,13 +35,112 @@ const PRESET_PALETTES = [
   { name: 'Pizarra Sobrio', primary: '#1E293B', secondary: '#0F172A', accent: '#F1F5F9' },
 ];
 
-export function BrandKitModal({ open, companyId, initial, saving, onClose, onSave }: BrandKitModalProps) {
+export function BrandKitModal({ open, companyId, initial, saving, onClose, onSave, onAssetsChanged }: BrandKitModalProps) {
   const [form, setForm] = useState<Partial<CreativeBrandKit>>({});
   const [uploadingLogo, setUploadingLogo] = useState<'light' | 'white' | 'signature' | null>(null);
   const [visualKeywordsInput, setVisualKeywordsInput] = useState('');
   const [defaultAvoidInput, setDefaultAvoidInput] = useState('');
   const [extractingColors, setExtractingColors] = useState(false);
   const [detectedSwatches, setDetectedSwatches] = useState<string[]>([]);
+  const [brandUrlInput, setBrandUrlInput] = useState('');
+  const [analyzingUrl, setAnalyzingUrl] = useState(false);
+  const [urlPreviewCaptures, setUrlPreviewCaptures] = useState<Array<{ name: string; url: string; source: string }>>([]);
+  const [kitAssets, setKitAssets] = useState<CreativeCustomPhotoItem[]>([]);
+  const [loadingKitAssets, setLoadingKitAssets] = useState(false);
+  const [uploadingAssetKind, setUploadingAssetKind] = useState<'capture' | 'media' | null>(null);
+
+  const loadKitAssets = useCallback(async (kitId?: string) => {
+    if (!companyId || !kitId) {
+      setKitAssets([]);
+      return;
+    }
+    setLoadingKitAssets(true);
+    try {
+      const items = await creativeAgentService.listCustomPhotos(companyId, kitId);
+      setKitAssets(items);
+    } catch {
+      setKitAssets([]);
+    } finally {
+      setLoadingKitAssets(false);
+    }
+  }, [companyId]);
+
+  const handleAnalyzeBrandUrl = async () => {
+    if (!companyId) return;
+    const raw = (brandUrlInput || form.website_domain || '').trim();
+    if (!raw) {
+      toast.error('Ingresa la dirección web de la marca (ej. miempresa.com)');
+      return;
+    }
+    setAnalyzingUrl(true);
+    try {
+      const res = await creativeAgentService.analyzeBrandUrl(companyId, raw, form.id || null);
+      setForm((p) => ({
+        ...p,
+        name: p.name?.trim() ? p.name : res.name || p.name,
+        tagline: p.tagline?.trim() ? p.tagline : res.tagline || p.tagline,
+        website_domain: res.website_domain || p.website_domain,
+        logo_url: res.logo_url || p.logo_url,
+        primary_color: res.primary_color || p.primary_color,
+        secondary_color: res.secondary_color || p.secondary_color,
+        accent_color: res.accent_color || p.accent_color,
+      }));
+      setUrlPreviewCaptures(res.captures || []);
+      if (form.id) {
+        await loadKitAssets(form.id);
+        onAssetsChanged?.();
+      }
+      const capCount = (res.captures || []).length;
+      if (res.warning_es && capCount === 0 && !res.logo_url) {
+        toast.error(res.warning_es);
+      } else {
+        toast.success(
+          `Brand Kit rellenado desde ${res.website_domain}: ${res.logo_url ? 'logo, ' : ''}${res.primary_color ? 'colores, ' : ''}${capCount} captura(s) detectada(s).`,
+        );
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo analizar esa URL');
+    } finally {
+      setAnalyzingUrl(false);
+    }
+  };
+
+  const handleUploadKitMedia = async (e: React.ChangeEvent<HTMLInputElement>, mode: 'capture' | 'media') => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length || !companyId) return;
+    if (!form.id) {
+      toast.error('Primero guarda el Brand Kit una vez para poder subir capturas, fotos o videos propios.');
+      return;
+    }
+    setUploadingAssetKind(mode);
+    try {
+      for (const f of files.slice(0, 6)) {
+        const isVid = f.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(f.name);
+        const kind = mode === 'capture' ? 'capture' : isVid ? 'video' : 'photo';
+        await creativeAgentService.uploadCustomPhoto(companyId, f, form.id, kind);
+      }
+      await loadKitAssets(form.id);
+      onAssetsChanged?.();
+      toast.success(mode === 'capture' ? 'Captura(s) del producto guardadas en este Brand Kit' : 'Foto(s)/video(s) propios guardados en este Brand Kit');
+    } catch (err: any) {
+      toast.error(err?.message || 'Error subiendo archivo al Brand Kit');
+    } finally {
+      setUploadingAssetKind(null);
+    }
+  };
+
+  const handleDeleteKitAsset = async (item: CreativeCustomPhotoItem) => {
+    if (!companyId || !form.id) return;
+    try {
+      const next = await creativeAgentService.deleteCustomPhoto(companyId, item.path, form.id);
+      setKitAssets(next);
+      onAssetsChanged?.();
+      toast.success('Archivo eliminado del Brand Kit');
+    } catch (err: any) {
+      toast.error(err?.message || 'No se pudo eliminar el archivo');
+    }
+  };
 
   const applyDetectedPalette = (pal: { primary: string; secondary: string; accent: string; swatches: string[] }) => {
     setDetectedSwatches(pal.swatches);
@@ -123,8 +224,15 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
   useEffect(() => {
     if (!open) return;
     setDetectedSwatches([]);
+    setUrlPreviewCaptures([]);
+    setBrandUrlInput(initial?.website_domain || '');
     setVisualKeywordsInput(Array.isArray(initial?.visual_keywords) ? initial.visual_keywords.join(', ') : '');
     setDefaultAvoidInput(Array.isArray(initial?.default_avoid_terms) ? initial.default_avoid_terms.join(', ') : '');
+    if (initial?.id) {
+      loadKitAssets(initial.id);
+    } else {
+      setKitAssets([]);
+    }
     setForm({
       id: initial?.id,
       name: initial?.name || '',
@@ -251,6 +359,45 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto text-xs">
+          {/* Bloque 2: Auto-fill Brand Kit from Brand Website URL */}
+          <div
+            data-testid="brandkit-url-autofill"
+            className="rounded-xl border border-[#C6DEF7] bg-[#F5F9FE] p-3.5 space-y-2"
+          >
+            <div className="flex items-center gap-1.5">
+              <Globe className="w-3.5 h-3.5 text-[#0176D3]" />
+              <span className="font-bold text-[#032D60]">Llenar Brand Kit automáticamente desde la web</span>
+            </div>
+            <p className="text-[10.5px] text-slate-600 leading-snug">
+              Pega la URL de tu marca para extraer automáticamente logo, colores oficiales y capturas reales de las pantallas principales.
+            </p>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                data-testid="brandkit-autofill-url-input"
+                value={brandUrlInput}
+                onChange={(e) => setBrandUrlInput(e.target.value)}
+                placeholder="https://tuempresa.com"
+                className="flex-1 h-9 px-3 rounded-xl border border-[#C6DEF7] bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/25 focus:border-[#0176D3]"
+              />
+              <button
+                type="button"
+                data-testid="btn-autofill-brand-url"
+                disabled={analyzingUrl || !companyId}
+                onClick={handleAnalyzeBrandUrl}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white font-bold cursor-pointer disabled:opacity-55 shrink-0 shadow-xs"
+              >
+                {analyzingUrl ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                {analyzingUrl ? 'Analizando…' : 'Llenar desde URL'}
+              </button>
+            </div>
+            {!form.id && urlPreviewCaptures.length > 0 && (
+              <p className="text-[10px] font-semibold text-emerald-700">
+                {urlPreviewCaptures.length} captura(s) detectada(s). Guarda el Brand Kit y vuelve a pulsar «Llenar desde URL» para guardarlas en la biblioteca privada de esta marca.
+              </p>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Nombre de la marca *</label>
@@ -689,6 +836,99 @@ export function BrandKitModal({ open, companyId, initial, saving, onClose, onSav
                 className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0176D3]/25 focus:border-[#0176D3]"
               />
             </div>
+          </div>
+
+          {/* Capturas del producto y videos/fotos propios del Brand Kit */}
+          <div
+            data-testid="brandkit-assets-section"
+            className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 space-y-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <ImageIcon className="w-3.5 h-3.5 text-[#0176D3]" />
+                <span className="font-bold text-[#032D60]">
+                  Capturas del producto, fotos y videos propios ({kitAssets.length})
+                </span>
+              </div>
+              {companyId && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#032D60] text-white hover:bg-[#0176D3] text-[10px] font-bold cursor-pointer">
+                    {uploadingAssetKind === 'capture' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
+                    Subir captura de producto
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      multiple
+                      className="hidden"
+                      disabled={Boolean(uploadingAssetKind)}
+                      onChange={(e) => handleUploadKitMedia(e, 'capture')}
+                    />
+                  </label>
+                  <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EEF5FC] text-[#0176D3] hover:bg-[#DCEBFA] text-[10px] font-bold cursor-pointer">
+                    {uploadingAssetKind === 'media' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Film className="w-3 h-3" />}
+                    Subir foto / video propio
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime"
+                      multiple
+                      className="hidden"
+                      disabled={Boolean(uploadingAssetKind)}
+                      onChange={(e) => handleUploadKitMedia(e, 'media')}
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+            {!form.id ? (
+              <p className="text-[10.5px] text-slate-500">
+                Guarda primero el Brand Kit para subir capturas de tu software, fotos o clips propios aislados para esta marca.
+              </p>
+            ) : loadingKitAssets ? (
+              <p className="text-[10.5px] text-slate-500 flex items-center gap-1.5">
+                <Loader2 className="w-3 h-3 animate-spin text-[#0176D3]" /> Cargando biblioteca del Brand Kit…
+              </p>
+            ) : kitAssets.length === 0 ? (
+              <p className="text-[10.5px] text-slate-500">
+                Aún no hay capturas ni videos propios. Usa «Llenar desde URL» arriba o sube pantallas reales de tu producto aquí.
+              </p>
+            ) : (
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-44 overflow-y-auto pr-1">
+                {kitAssets.map((asset) => {
+                  const isVid = asset.asset_kind === 'video' || /\.(mp4|mov|webm|m4v)(\?|$)/i.test(asset.url);
+                  const isCap = asset.asset_kind === 'capture' || /\/captures\//i.test(asset.path);
+                  return (
+                    <div
+                      key={asset.path}
+                      className="relative group rounded-lg overflow-hidden border border-slate-200 bg-white"
+                    >
+                      <div className="aspect-[4/3] bg-slate-900 relative">
+                        {isVid ? (
+                          <video src={asset.url} muted playsInline className="w-full h-full object-cover" />
+                        ) : (
+                          <img src={asset.url} alt={asset.name} className="w-full h-full object-cover" />
+                        )}
+                        <span
+                          className={`absolute top-1 left-1 px-1 py-0.2 rounded text-[8px] font-extrabold text-white ${
+                            isCap ? 'bg-emerald-600' : isVid ? 'bg-indigo-600' : 'bg-[#0176D3]'
+                          }`}
+                        >
+                          {isCap ? 'Captura' : isVid ? 'Video' : 'Foto'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteKitAsset(asset)}
+                          title="Eliminar archivo"
+                          className="absolute top-1 right-1 p-1 rounded bg-slate-950/75 text-white opacity-0 group-hover:opacity-100 hover:bg-rose-600 transition cursor-pointer"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+                      <p className="px-1.5 py-1 text-[9px] font-semibold text-slate-700 truncate">{asset.name}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Pronunciación personalizada (palabra -> cómo se dice) */}

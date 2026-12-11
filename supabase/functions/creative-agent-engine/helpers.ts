@@ -5836,3 +5836,243 @@ export function evaluateFlyerQaGate(params: {
     checks,
   };
 }
+
+/**
+ * SSRF-safe public Brand URL normalizer (Bloque 2):
+ * Accepts domain ("miempresa.com") or URL ("https://www.miempresa.com/app"), blocks all private/loopback/metadata hosts.
+ */
+export function normalizeSafePublicBrandUrl(rawInput: string): { ok: true; url: string; domain: string } | { ok: false; error: string } {
+  const raw = String(rawInput || '').trim();
+  if (!raw || raw.length > 300) {
+    return { ok: false, error: 'Ingresa una URL o dominio válido (ej. miempresa.com).' };
+  }
+  const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw.replace(/^\/+/, '')}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(withScheme);
+  } catch {
+    return { ok: false, error: 'La dirección web no tiene un formato válido.' };
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return { ok: false, error: 'Solo se permiten direcciones http o https.' };
+  }
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+  if (!host || !host.includes('.')) {
+    return { ok: false, error: 'Ingresa un dominio público completo (ej. miempresa.com).' };
+  }
+  const isPrivateHost =
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.localhost') ||
+    host.startsWith('127.') ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    host.startsWith('169.254.') ||
+    host.startsWith('0.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    host.includes(':') ||
+    host === 'metadata.google.internal';
+  if (isPrivateHost) {
+    return { ok: false, error: 'Por seguridad no se permiten direcciones privadas o locales.' };
+  }
+  const domain = host.replace(/^www\./, '');
+  return { ok: true, url: parsed.toString(), domain };
+}
+
+function isChromaticBrandHex(hex: string): boolean {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  // Ignore near-white, near-black, and neutral grays so we detect actual brand colors
+  return delta >= 28 && lum >= 0.08 && lum <= 0.88;
+}
+
+function resolveAbsUrl(candidate: string, baseUrl: string): string | null {
+  const c = String(candidate || '').trim();
+  if (!c || c.startsWith('data:') || c.startsWith('javascript:') || c.startsWith('mailto:')) return null;
+  try {
+    const u = new URL(c, baseUrl);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+export interface ParsedBrandUrlSignals {
+  name: string;
+  tagline: string;
+  website_domain: string;
+  logo_url: string | null;
+  primary_color: string | null;
+  secondary_color: string | null;
+  accent_color: string | null;
+  product_image_urls: Array<{ url: string; label: string }>;
+}
+
+/**
+ * Pure HTML parser for Brand Kit auto-fill from any public website (ZERO hardcoded brands!).
+ */
+export function parseBrandSignalsFromHtml(html: string, baseUrl: string): ParsedBrandUrlSignals {
+  const src = String(html || '');
+  const domain = (() => {
+    try {
+      return new URL(baseUrl).hostname.toLowerCase().replace(/^www\./, '');
+    } catch {
+      return '';
+    }
+  })();
+
+  const decodeEntities = (s: string) =>
+    String(s || '')
+      .replace(/&amp;/gi, '&')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const getMeta = (attr: string, value: string): string => {
+    const rx1 = new RegExp(`<meta[^>]*\\b${attr}=["']${value}["'][^>]*\\bcontent=["']([^"']+)["']`, 'i');
+    const rx2 = new RegExp(`<meta[^>]*\\bcontent=["']([^"']+)["'][^>]*\\b${attr}=["']${value}["']`, 'i');
+    return decodeEntities(src.match(rx1)?.[1] || src.match(rx2)?.[1] || '');
+  };
+
+  const titleRaw = decodeEntities(src.match(/<title[^>]*>([^<]{1,180})<\/title>/i)?.[1] || '');
+  const ogSiteName = getMeta('property', 'og:site_name') || getMeta('name', 'application-name');
+  const titleHead = titleRaw.split(/\s*[|—–·:-]\s*/)[0]?.trim() || '';
+  const fallbackDomainName = domain
+    ? domain.split('.')[0].replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+    : '';
+  const name = (ogSiteName || titleHead || fallbackDomainName).slice(0, 48);
+
+  const tagline = (
+    getMeta('name', 'description') ||
+    getMeta('property', 'og:description') ||
+    (titleRaw.includes('—') || titleRaw.includes('|') ? titleRaw.split(/\s*[|—–]\s*/).slice(1).join(' · ').trim() : '')
+  ).slice(0, 140);
+
+  // Colors: theme-color first, then CSS custom properties & chromatic hex frequency
+  const themeColor = getMeta('name', 'theme-color');
+  const colorScores = new Map<string, number>();
+  const addHex = (rawHex: string, weight: number) => {
+    let h = String(rawHex || '').trim().toUpperCase();
+    if (/^#[0-9A-F]{3}$/.test(h)) {
+      h = `#${h[1]}${h[1]}${h[2]}${h[2]}${h[3]}${h[3]}`;
+    }
+    if (!/^#[0-9A-F]{6}$/.test(h)) return;
+    if (!isChromaticBrandHex(h)) return;
+    colorScores.set(h, (colorScores.get(h) || 0) + weight);
+  };
+  if (themeColor) addHex(themeColor, 18);
+
+  const cssVarRx = /--(?:[a-z0-9_-]*(?:primary|brand|accent|main|theme|secondary|navy|blue|green|red)[a-z0-9_-]*)\s*:\s*(#[0-9a-fA-F]{3,6})\b/gi;
+  let vm: RegExpExecArray | null;
+  while ((vm = cssVarRx.exec(src)) !== null) {
+    addHex(vm[1], 10);
+  }
+  const allHexRx = /#[0-9a-fA-F]{6}\b/g;
+  let hm: RegExpExecArray | null;
+  let hexSeen = 0;
+  while ((hm = allHexRx.exec(src)) !== null && hexSeen < 400) {
+    hexSeen += 1;
+    addHex(hm[0], 1);
+  }
+
+  const rankedColors = Array.from(colorScores.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([hex]) => hex);
+  const primary_color = rankedColors[0] || null;
+  const secondary_color = rankedColors.find((h) => h !== primary_color) || null;
+  const accent_color = rankedColors.find((h) => h !== primary_color && h !== secondary_color) || null;
+
+  // Logo & Product Screenshots discovery from <img> and <link> tags
+  const logoCandidates: Array<{ url: string; score: number }> = [];
+  const productImages: Array<{ url: string; label: string; score: number }> = [];
+  const seenProd = new Set<string>();
+
+  const linkRx = /<link\b[^>]*>/gi;
+  let lm: RegExpExecArray | null;
+  while ((lm = linkRx.exec(src)) !== null) {
+    const tag = lm[0];
+    const rel = (tag.match(/\brel=["']([^"']+)["']/i)?.[1] || '').toLowerCase();
+    const href = tag.match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
+    const abs = resolveAbsUrl(href, baseUrl);
+    if (!abs) continue;
+    if (rel.includes('apple-touch-icon')) logoCandidates.push({ url: abs, score: 8 });
+    else if (rel.includes('icon') && /\.(png|webp|svg)(\?|$)/i.test(abs)) logoCandidates.push({ url: abs, score: 5 });
+  }
+
+  const imgRx = /<img\b[^>]*>/gi;
+  let im: RegExpExecArray | null;
+  let imgCount = 0;
+  while ((im = imgRx.exec(src)) !== null && imgCount < 160) {
+    imgCount += 1;
+    const tag = im[0];
+    const rawSrc =
+      tag.match(/\bsrc=["']([^"']+)["']/i)?.[1] ||
+      tag.match(/\bdata-src=["']([^"']+)["']/i)?.[1] ||
+      '';
+    const alt = decodeEntities(tag.match(/\balt=["']([^"']*)["']/i)?.[1] || '');
+    const cls = (tag.match(/\bclass=["']([^"']*)["']/i)?.[1] || '').toLowerCase();
+    const abs = resolveAbsUrl(rawSrc, baseUrl);
+    if (!abs) continue;
+    const low = `${abs} ${alt} ${cls}`.toLowerCase();
+
+    if (/\b(logo|brand[-_]?mark|wordmark)\b/.test(low) && !/\b(partner|client|sponsor|payment|visa|mastercard)\b/.test(low)) {
+      const bonus = /\.(png|webp)(\?|$)/i.test(abs) ? 14 : /\.svg(\?|$)/i.test(abs) ? 10 : 7;
+      logoCandidates.push({ url: abs, score: bonus });
+      continue;
+    }
+
+    const isRaster = /\.(png|jpe?g|webp)(\?|$)/i.test(abs) || /\/_next\/image\?/i.test(abs);
+    if (!isRaster) continue;
+    if (/\b(avatar|icon|favicon|badge|sprite|pixel|tracking|flag|social|facebook|instagram|twitter|linkedin|youtube)\b/.test(low)) {
+      continue;
+    }
+
+    let prodScore = 0;
+    if (/\b(showcase|screenshot|screen|captura|interfaz|dashboard|panel|mando|app|ios|android|mobile|desk|desktop|ui|preview|demo|feature|producto|platform|plataforma|software|portal)\b/.test(low)) {
+      prodScore += 12;
+    }
+    if (/\b(hero|vista|modulo|agenda|calendar|chat|asistencia|reporte|inventario|factur|venta|lote)\b/.test(low)) {
+      prodScore += 6;
+    }
+    if (prodScore >= 10 && !seenProd.has(abs)) {
+      seenProd.add(abs);
+      const fileSlug = abs
+        .split('?')[0]
+        .split('/')
+        .pop()
+        ?.replace(/\.(png|jpe?g|webp)$/i, '')
+        .replace(/[-_]+/g, ' ') || 'Captura web';
+      productImages.push({
+        url: abs,
+        label: (alt || fileSlug).slice(0, 56),
+        score: prodScore,
+      });
+    }
+  }
+
+  logoCandidates.sort((a, b) => b.score - a.score);
+  productImages.sort((a, b) => b.score - a.score);
+
+  return {
+    name,
+    tagline,
+    website_domain: domain,
+    logo_url: logoCandidates[0]?.url || null,
+    primary_color,
+    secondary_color,
+    accent_color,
+    product_image_urls: productImages.slice(0, 6).map(({ url, label }) => ({ url, label })),
+  };
+}

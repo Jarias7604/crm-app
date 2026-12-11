@@ -4267,6 +4267,92 @@ app.post('/snap-ui-zones', async (req, res) => {
   }
 });
 
+app.post('/capture-brand-url', async (req, res) => {
+  const providedSecret = String(req.headers['x-creative-worker-secret'] || '');
+  if (!WORKER_SECRET || !timingSafeSecretEqual(providedSecret, WORKER_SECRET)) {
+    res.status(401).json({ ok: false, error: 'Unauthorized worker secret' });
+    return;
+  }
+
+  const rawUrl = String(req.body?.url || '').trim();
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(rawUrl);
+  } catch {
+    res.status(400).json({ ok: false, error: 'Invalid URL' });
+    return;
+  }
+  const host = parsedUrl.hostname.toLowerCase().replace(/\.$/, '');
+  const isPrivate =
+    !host ||
+    !host.includes('.') ||
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.startsWith('127.') ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    host.startsWith('169.254.') ||
+    host.startsWith('0.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    host.includes(':');
+  if ((parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') || isPrivate) {
+    res.status(400).json({ ok: false, error: 'Unsafe or private URL blocked' });
+    return;
+  }
+
+  const chromiumBin = process.env.REMOTION_BROWSER_EXECUTABLE || process.env.PUPPETEER_EXECUTABLE_PATH || '/usr/bin/chromium';
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'creative-brand-cap-'));
+  try {
+    const viewports: Array<{ kind: 'mobile' | 'desktop'; w: number; h: number; label: string; filename: string }> = [
+      { kind: 'mobile', w: 390, h: 844, label: `Vista móvil ${host}`, filename: 'web_mobile_capture.png' },
+      { kind: 'desktop', w: 1440, h: 900, label: `Vista escritorio ${host}`, filename: 'web_desktop_capture.png' },
+    ];
+    const captures: Array<{ kind: 'mobile' | 'desktop'; label: string; filename: string; data_url: string }> = [];
+    for (const vp of viewports) {
+      const outPath = path.join(tmpDir, vp.filename);
+      try {
+        await execFileAsync(
+          chromiumBin,
+          [
+            '--headless=new',
+            '--no-sandbox',
+            '--disable-setuid-sandbox',
+            '--disable-dev-shm-usage',
+            '--disable-gpu',
+            '--hide-scrollbars',
+            `--window-size=${vp.w},${vp.h}`,
+            '--virtual-time-budget=5500',
+            `--screenshot=${outPath}`,
+            parsedUrl.toString(),
+          ],
+          { timeout: 14_000, maxBuffer: 4 * 1024 * 1024 },
+        );
+        if (fs.existsSync(outPath)) {
+          const buf = fs.readFileSync(outPath);
+          if (buf.length > 5_000 && buf.length < 10 * 1024 * 1024) {
+            captures.push({
+              kind: vp.kind,
+              label: vp.label,
+              filename: vp.filename,
+              data_url: `data:image/png;base64,${buf.toString('base64')}`,
+            });
+          }
+        }
+      } catch (capErr: any) {
+        console.warn(`[render-worker] Brand URL ${vp.kind} capture skipped for ${host}:`, capErr?.message || capErr);
+      }
+    }
+    res.json({ ok: true, captures });
+  } catch (err: any) {
+    res.status(500).json({ ok: false, error: String(err?.message || err).slice(0, 220) });
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {}
+  }
+});
+
 app.post('/render-cover-only', async (req, res) => {
   const providedSecret = String(req.headers['x-creative-worker-secret'] || '');
   if (!WORKER_SECRET || !timingSafeSecretEqual(providedSecret, WORKER_SECRET)) {

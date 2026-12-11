@@ -58,6 +58,8 @@ import {
   isValidWorkerSecret,
   normalizeBrandStringList,
   normalizePronunciationRules,
+  normalizeSafePublicBrandUrl,
+  parseBrandSignalsFromHtml,
   requireValidBrandName,
   requiresStrictHispanicTalent,
   resolveBrandLanguageAndCountry,
@@ -3545,6 +3547,226 @@ Deno.serve(async (req) => {
       return json({ ok: false, error: 'No se pudo guardar la fotografía en Storage' }, 502);
     }
     return json({ ok: true, url: mirrored });
+  }
+
+  // ── ACTION: analyze_brand_url (Auto-fill Brand Kit logo, colors & real product captures from brand URL) ──
+  if (action === 'analyze_brand_url') {
+    const rawUrl = String(body.url || '').trim();
+    const norm = normalizeSafePublicBrandUrl(rawUrl);
+    if (!norm.ok) {
+      return json({ ok: false, error: norm.error }, 400);
+    }
+
+    const requestedKitId = String(body.brand_kit_id || '').trim() || null;
+    let verifiedKitId: string | null = null;
+    if (requestedKitId) {
+      const { data: kitCheck } = await adminClient
+        .from('creative_agent_brand_kits')
+        .select('id')
+        .eq('id', requestedKitId)
+        .eq('company_id', targetCompanyId)
+        .maybeSingle();
+      if (!kitCheck) {
+        return json({ ok: false, code: 'BRAND_KIT_NOT_FOUND', error: 'El Brand Kit no pertenece a esta cuenta.' }, 404);
+      }
+      verifiedKitId = String(kitCheck.id);
+    }
+
+    let html = '';
+    let fetchWarn: string | null = null;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8500);
+      const res = await fetch(norm.url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+        redirect: 'follow',
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        html = (await res.text()).slice(0, 350_000);
+      } else {
+        fetchWarn = `El sitio respondió HTTP ${res.status}.`;
+      }
+    } catch (err: any) {
+      fetchWarn = `No se pudo leer el HTML (${String(err?.message || err).slice(0, 80)}).`;
+    }
+
+    const signals = parseBrandSignalsFromHtml(html, norm.url);
+
+    const workerUrl = (Deno.env.get('CREATIVE_RENDER_WORKER_URL') || '').trim().replace(/\/+$/, '');
+    const workerSecret = (Deno.env.get('CREATIVE_RENDER_WORKER_SECRET') || '').trim();
+    let workerCaptures: Array<{ kind: 'mobile' | 'desktop'; label: string; filename: string; data_url: string }> = [];
+    if (workerUrl && workerSecret) {
+      try {
+        const wCtrl = new AbortController();
+        const wTimer = setTimeout(() => wCtrl.abort(), 22_000);
+        const wRes = await fetch(`${workerUrl}/capture-brand-url`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-creative-worker-secret': workerSecret,
+          },
+          body: JSON.stringify({ url: norm.url }),
+          signal: wCtrl.signal,
+        });
+        clearTimeout(wTimer);
+        if (wRes.ok) {
+          const wJson = await wRes.json().catch(() => ({}));
+          if (Array.isArray(wJson?.captures)) {
+            workerCaptures = wJson.captures.slice(0, 2);
+          }
+        }
+      } catch {
+        // Non-blocking fallback to discovered HTML product images
+      }
+    }
+
+    const decodeDataUrl = (dataUrl: string): { bytes: Uint8Array; contentType: string } | null => {
+      const m = String(dataUrl || '').match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      if (!m) return null;
+      const bin = atob(m[2]);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return { bytes, contentType: m[1] };
+    };
+
+    const uploadBrandBytes = async (
+      kitId: string,
+      subfolder: 'logos' | 'captures',
+      fileName: string,
+      bytes: Uint8Array,
+      contentType: string,
+      assetKind: 'logo' | 'capture',
+      displayName: string,
+    ): Promise<string | null> => {
+      const safeFile = fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64) || 'asset.png';
+      const objPath = `${targetCompanyId}/creative-agent/brand-kits/${kitId}/${subfolder}/${safeFile}`;
+      const { error } = await adminClient.storage.from('marketing_assets').upload(objPath, bytes, {
+        contentType,
+        upsert: true,
+      });
+      if (error) return null;
+      const { data: pub } = adminClient.storage.from('marketing_assets').getPublicUrl(objPath);
+      const publicUrl = pub?.publicUrl || '';
+      if (!publicUrl) return null;
+      await adminClient.from('creative_agent_brand_assets').upsert(
+        {
+          company_id: targetCompanyId,
+          brand_kit_id: kitId,
+          asset_kind: assetKind,
+          name: displayName.slice(0, 64),
+          storage_bucket: 'marketing_assets',
+          storage_path: objPath,
+          public_url: publicUrl,
+          mime_type: contentType,
+          created_by: userId,
+        },
+        { onConflict: 'company_id,brand_kit_id,storage_path' },
+      );
+      return publicUrl;
+    };
+
+    let persistedLogoUrl = signals.logo_url;
+    const savedCaptures: Array<{ name: string; url: string; source: 'site_image' | 'chromium_capture' }> = [];
+
+    if (verifiedKitId) {
+      if (signals.logo_url && signals.logo_url.startsWith('http')) {
+        try {
+          const lCtrl = new AbortController();
+          const lTimer = setTimeout(() => lCtrl.abort(), 6000);
+          const lRes = await fetch(signals.logo_url, { signal: lCtrl.signal });
+          clearTimeout(lTimer);
+          if (lRes.ok) {
+            const ct = (lRes.headers.get('content-type') || 'image/png').split(';')[0];
+            if (ct.startsWith('image/')) {
+              const bytes = new Uint8Array(await lRes.arrayBuffer());
+              if (bytes.byteLength > 200 && bytes.byteLength < 5 * 1024 * 1024) {
+                const ext = ct.includes('svg') ? 'svg' : ct.includes('webp') ? 'webp' : ct.includes('jpeg') ? 'jpg' : 'png';
+                const uploadedLogo = await uploadBrandBytes(
+                  verifiedKitId,
+                  'logos',
+                  `url_logo.${ext}`,
+                  bytes,
+                  ct,
+                  'logo',
+                  `${signals.name || norm.domain} logo`,
+                );
+                if (uploadedLogo) persistedLogoUrl = uploadedLogo;
+              }
+            }
+          }
+        } catch {
+          // Keep original logo URL
+        }
+      }
+
+      for (const [idx, img] of signals.product_image_urls.slice(0, 4).entries()) {
+        try {
+          const iCtrl = new AbortController();
+          const iTimer = setTimeout(() => iCtrl.abort(), 6000);
+          const iRes = await fetch(img.url, { signal: iCtrl.signal });
+          clearTimeout(iTimer);
+          if (!iRes.ok) continue;
+          const ct = (iRes.headers.get('content-type') || 'image/png').split(';')[0];
+          if (!ct.startsWith('image/') || ct.includes('svg')) continue;
+          const bytes = new Uint8Array(await iRes.arrayBuffer());
+          if (bytes.byteLength < 12_000 || bytes.byteLength > 8 * 1024 * 1024) continue;
+          const ext = ct.includes('webp') ? 'webp' : ct.includes('jpeg') ? 'jpg' : 'png';
+          const upUrl = await uploadBrandBytes(
+            verifiedKitId,
+            'captures',
+            `web_screen_${idx + 1}.${ext}`,
+            bytes,
+            ct,
+            'capture',
+            img.label || `Captura web ${idx + 1}`,
+          );
+          if (upUrl) savedCaptures.push({ name: img.label || `Captura web ${idx + 1}`, url: upUrl, source: 'site_image' });
+        } catch {
+          // Skip unreachable image
+        }
+      }
+
+      for (const wc of workerCaptures) {
+        if (savedCaptures.length >= 6) break;
+        const dec = decodeDataUrl(wc.data_url);
+        if (!dec) continue;
+        const upUrl = await uploadBrandBytes(
+          verifiedKitId,
+          'captures',
+          wc.filename,
+          dec.bytes,
+          dec.contentType,
+          'capture',
+          wc.label,
+        );
+        if (upUrl) savedCaptures.push({ name: wc.label, url: upUrl, source: 'chromium_capture' });
+      }
+    } else {
+      for (const img of signals.product_image_urls.slice(0, 4)) {
+        savedCaptures.push({ name: img.label, url: img.url, source: 'site_image' });
+      }
+    }
+
+    return json({
+      ok: true,
+      extracted: {
+        name: signals.name,
+        tagline: signals.tagline,
+        website_domain: signals.website_domain,
+        logo_url: persistedLogoUrl,
+        primary_color: signals.primary_color,
+        secondary_color: signals.secondary_color,
+        accent_color: signals.accent_color,
+        captures: savedCaptures,
+        captures_saved_to_kit: Boolean(verifiedKitId),
+        warning_es: fetchWarn,
+      },
+    });
   }
 
   // ── ACTION: check_services_health (Live pre-generation diagnostic for OpenAI/Vision, Pexels, Pixabay & Worker) ──

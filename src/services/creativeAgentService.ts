@@ -567,6 +567,19 @@ export interface CreativeServicesHealthResult {
   };
 }
 
+export interface BrandUrlAnalysisResult {
+  name: string;
+  tagline: string;
+  website_domain: string;
+  logo_url: string | null;
+  primary_color: string | null;
+  secondary_color: string | null;
+  accent_color: string | null;
+  captures: Array<{ name: string; url: string; source: 'site_image' | 'chromium_capture' }>;
+  captures_saved_to_kit: boolean;
+  warning_es?: string | null;
+}
+
 export interface CreativeCustomPhotoItem {
   name: string;
   path: string;
@@ -924,6 +937,7 @@ export const creativeAgentService = {
     companyId: string,
     file: File,
     brandKitId: string,
+    explicitAssetKind?: 'photo' | 'capture' | 'video',
   ): Promise<CreativeCustomPhotoItem> {
     const safeKit = String(brandKitId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
     if (!safeKit) {
@@ -934,8 +948,10 @@ export const creativeAgentService = {
       .replace(/\.[^.]+$/, '')
       .replace(/[^a-zA-Z0-9_-]/g, '_')
       .slice(0, 28) || 'foto';
-    const objPath = `${companyId}/creative-agent/brand-kits/${safeKit}/assets/${Date.now()}_${baseName}.${ext}`;
     const isVideo = file.type.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(file.name);
+    const resolvedKind: 'photo' | 'capture' | 'video' = explicitAssetKind || (isVideo ? 'video' : 'photo');
+    const folder = resolvedKind === 'capture' ? 'captures' : 'assets';
+    const objPath = `${companyId}/creative-agent/brand-kits/${safeKit}/${folder}/${Date.now()}_${baseName}.${ext}`;
     const buckets = ['marketing_assets', 'avatars'];
     for (const bucket of buckets) {
       const { error } = await supabase.storage.from(bucket).upload(objPath, file, {
@@ -951,7 +967,7 @@ export const creativeAgentService = {
               action: 'register_brand_asset',
               company_id: companyId,
               brand_kit_id: safeKit,
-              asset_kind: isVideo ? 'video' : 'photo',
+              asset_kind: resolvedKind,
               storage_bucket: bucket,
               storage_path: objPath,
               public_url: data.publicUrl,
@@ -966,12 +982,27 @@ export const creativeAgentService = {
             path: `${bucket}:${objPath}`,
             url: data.publicUrl,
             brand_kit_id: safeKit,
+            asset_kind: resolvedKind,
             created_at: new Date().toISOString(),
           };
         }
       }
     }
     throw new Error('No se pudo subir tu archivo propio a Storage.');
+  },
+
+  async analyzeBrandUrl(
+    companyId: string,
+    url: string,
+    brandKitId?: string | null,
+  ): Promise<BrandUrlAnalysisResult> {
+    const res = await invokeCreativeEngine<{ ok: boolean; extracted: BrandUrlAnalysisResult }>({
+      action: 'analyze_brand_url',
+      company_id: companyId,
+      url,
+      ...(brandKitId ? { brand_kit_id: brandKitId } : {}),
+    });
+    return res.extracted;
   },
 
   async listCustomPhotos(companyId: string, brandKitId: string): Promise<CreativeCustomPhotoItem[]> {

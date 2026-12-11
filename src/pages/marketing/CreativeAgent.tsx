@@ -5628,6 +5628,14 @@ export default function CreativeAgent() {
         saving={savingKit}
         onClose={() => setBrandModalOpen(false)}
         onSave={handleSaveBrandKit}
+        onAssetsChanged={() => {
+          if (overview?.company?.id && activeBrandKit?.id) {
+            creativeAgentService
+              .listCustomPhotos(overview.company.id, activeBrandKit.id)
+              .then((list) => setCustomPhotos(list))
+              .catch(() => {});
+          }
+        }}
       />
 
       {/* Send to Social Planning Modal (Draft or Scheduled under exact Brand — NEVER Publish Now) */}

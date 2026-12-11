@@ -3822,3 +3822,56 @@ test('56. Paso 2 Guided Pre-Generation Checklist: Brand Kit, live services healt
   assert.equal(uiSrc.includes('<PreGenerationChecklist'), true);
   assert.equal(uiSrc.includes('!canLaunchGenerate'), true);
 });
+
+test('57. Bloque 2 Brand Kit auto-fill from URL: SSRF guard, HTML signal/color/logo/capture parser, worker Chromium /capture-brand-url & BrandKitModal UI', async () => {
+  const { normalizeSafePublicBrandUrl, parseBrandSignalsFromHtml } = await import(
+    '../supabase/functions/creative-agent-engine/helpers.ts'
+  );
+
+  // 1) SSRF guard MUST block localhost, private RFC1918, metadata IPs, and non-HTTP schemes
+  assert.equal(normalizeSafePublicBrandUrl('http://127.0.0.1/admin').ok, false);
+  assert.equal(normalizeSafePublicBrandUrl('http://localhost:8080').ok, false);
+  assert.equal(normalizeSafePublicBrandUrl('http://169.254.169.254/latest/meta-data').ok, false);
+  assert.equal(normalizeSafePublicBrandUrl('http://10.0.0.5/internal').ok, false);
+  assert.equal(normalizeSafePublicBrandUrl('http://192.168.1.1/').ok, false);
+  assert.equal(normalizeSafePublicBrandUrl('file:///etc/passwd').ok, false);
+  const okUrl = normalizeSafePublicBrandUrl('miempresa.com');
+  assert.equal(okUrl.ok, true);
+  assert.equal(okUrl.url, 'https://miempresa.com/');
+  assert.equal(okUrl.domain, 'miempresa.com');
+
+  // 2) HTML parser extracts name, tagline, brand colors, logo, and real product UI captures (generic for ANY brand)
+  const sampleHtml = `
+    <html>
+      <head>
+        <title>NubeOps — Control de operaciones en vivo</title>
+        <meta property="og:site_name" content="NubeOps" />
+        <meta name="description" content="Automatiza turnos, agendas y reportes desde tu celular." />
+        <meta name="theme-color" content="#2563EB" />
+        <style>:root { --brand-primary: #2563EB; --brand-secondary: #0F172A; --brand-accent: #06B6D4; }</style>
+      </head>
+      <body>
+        <img src="/assets/brand-logo.png" alt="NubeOps logo" class="site-logo" />
+        <img src="/showcase/ios-agenda-es.png" alt="Captura app agenda móvil" />
+        <img src="/showcase/dashboard-panel.png" alt="Panel de control principal" />
+        <img src="/icons/facebook-icon.png" alt="Facebook" />
+      </body>
+    </html>
+  `;
+  const parsed = parseBrandSignalsFromHtml(sampleHtml, 'https://nubeops.app/');
+  assert.equal(parsed.name, 'NubeOps');
+  assert.equal(parsed.website_domain, 'nubeops.app');
+  assert.equal(parsed.primary_color, '#2563EB');
+  assert.equal(parsed.logo_url, 'https://nubeops.app/assets/brand-logo.png');
+  assert.equal(parsed.product_image_urls.length, 2, 'Should discover both product captures and ignore social icon');
+  assert.equal(parsed.product_image_urls[0].url.includes('/showcase/'), true);
+
+  // 3) Contract checks across Edge, Worker, and BrandKitModal
+  const edgeSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  const workerSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  const modalSrc = fs.readFileSync(path.resolve('src/components/creative-agent/BrandKitModal.tsx'), 'utf8');
+  assert.equal(edgeSrc.includes("action === 'analyze_brand_url'"), true);
+  assert.equal(workerSrc.includes("app.post('/capture-brand-url'"), true);
+  assert.equal(modalSrc.includes('btn-autofill-brand-url'), true);
+  assert.equal(modalSrc.includes('brandkit-assets-section'), true);
+});
