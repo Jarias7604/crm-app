@@ -1191,7 +1191,7 @@ async function verifyPoolCandidateWithVisionEdge(params: {
   cacheHit: boolean;
   costUsd: number;
 }> {
-  const criteriaHash = `pool_${computeVisionCriteriaHash({
+  const criteriaHash = `pool2_${computeVisionCriteriaHash({
     talentRegion: params.talentRegion,
     visualIndustry: params.visualIndustry,
     avoidTerms: params.avoidTerms,
@@ -1243,8 +1243,12 @@ async function verifyPoolCandidateWithVisionEdge(params: {
     ? 'ESTRICTA: el brief exige SOLO PERSONAS HISPANAS/LATINAS. CADA persona visible DEBE lucir hispana/latina. RECHAZA si ves personas asiáticas orientales, modelos nórdicos rubios de ojos azules claramente no hispanos, o letreros en idiomas extranjeros.'
     : 'Personas reales coherentes con Latinoamérica / mercado comercial moderno.';
 
+  const isMedicalIndustry = ['health', 'dental', 'veterinary'].includes(String(params.visualIndustry || '').toLowerCase());
+  const medicalGuardLine = isMedicalIndustry
+    ? ''
+    : `6. Vestuario o entorno médico ajeno al rubro "${params.visualIndustry}" (bata blanca de médico/laboratorio, uniforme médico/scrubs, estetoscopio, clínica u hospital).\n`;
   const prompt =
-    `Eres director de casting y calidad visual para Reels comerciales 9:16.\n` +
+    `Eres director de casting y calidad visual ESTRICTO para Reels comerciales 9:16.\n` +
     `Rubro objetivo: "${params.visualIndustry}".\n` +
     `Perfil de personas: ${regionRule}\n` +
     `PROHIBIDO MOSTRAR (Qué evitar): ${avoidSample}\n\n` +
@@ -1254,13 +1258,14 @@ async function verifyPoolCandidateWithVisionEdge(params: {
     `3. Aulas escolares / pizarras (salvo rubro "education"), mascarillas quirúrgicas/COVID o documentos/hojas de números en papel como fondo.\n` +
     `4. Primer plano extremo de solo manos/objetos sin rostro reconocible, sala vacía, o imagen oscura/borrosa.\n` +
     `5. Viola algún elemento de "PROHIBIDO MOSTRAR" o pertenece a un rubro ajeno.\n` +
-    (strictHisp ? `6. Alguna persona visible claramente NO luce hispana/latina.\n` : '') +
+    medicalGuardLine +
+    (strictHisp ? `7. Alguna persona visible NO luce claramente hispana/latina (rechaza sin dudar modelos nórdicas/europeas rubias de ojos claros, personas asiáticas orientales o rostros dudosos cuando el brief exige "solo personas hispanas").\n` : '') +
     `\nSi la toma es real, nítida, luminosa y cumple TODAS las reglas, apruébala (approved=true), describe con precisión en what_is_seen_es qué persona(s) y acción exacta se ven (10-18 palabras en español, SIN inventar nada), y clasifica suggested_role en uno de: "opening", "pain", "solution", "outcome", "general".\n` +
     `Responde SOLO JSON válido: {"approved":boolean,"what_is_seen_es":"...","suggested_role":"opening|pain|solution|outcome|general","reason_es":"máx 14 palabras"}`;
 
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 12_000);
+    const timer = setTimeout(() => ctrl.abort(), 14_000);
     const res = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
@@ -1274,7 +1279,7 @@ async function verifyPoolCandidateWithVisionEdge(params: {
             role: 'user',
             content: [
               { type: 'text', text: prompt },
-              { type: 'image_url', image_url: { url: visionImageUrl, detail: 'low' } },
+              { type: 'image_url', image_url: { url: visionImageUrl, detail: strictHisp ? 'auto' : 'low' } },
             ],
           },
         ],
@@ -4277,7 +4282,54 @@ Deno.serve(async (req) => {
       fetchWarn = `No se pudo leer el HTML (${String(err?.message || err).slice(0, 80)}).`;
     }
 
-    const signals = parseBrandSignalsFromHtml(html, norm.url);
+    let signals = parseBrandSignalsFromHtml(html, norm.url);
+
+    // SPA fallback: if inline HTML has no brand colors, inspect up to 2 same-origin external stylesheets!
+    if (!signals.primary_color && html) {
+      try {
+        const baseOrigin = new URL(norm.url).origin;
+        const cssHrefs: string[] = [];
+        const ssRx = /<link\b[^>]*rel=["'][^"']*stylesheet[^"']*["'][^>]*>/gi;
+        let sm: RegExpExecArray | null;
+        while ((sm = ssRx.exec(html)) !== null && cssHrefs.length < 2) {
+          const href = sm[0].match(/\bhref=["']([^"']+)["']/i)?.[1] || '';
+          if (!href) continue;
+          try {
+            const absCss = new URL(href, norm.url);
+            if (absCss.origin === baseOrigin && /^https?:$/.test(absCss.protocol)) {
+              cssHrefs.push(absCss.toString());
+            }
+          } catch {
+            // Skip invalid href
+          }
+        }
+        let cssBundle = '';
+        for (const cssUrl of cssHrefs) {
+          try {
+            const cCtrl = new AbortController();
+            const cTimer = setTimeout(() => cCtrl.abort(), 4500);
+            const cRes = await fetch(cssUrl, { signal: cCtrl.signal });
+            clearTimeout(cTimer);
+            if (cRes.ok) {
+              cssBundle += '\n' + (await cRes.text()).slice(0, 140_000);
+            }
+          } catch {
+            // Non-blocking
+          }
+        }
+        if (cssBundle) {
+          const enriched = parseBrandSignalsFromHtml(`${html}\n<style>${cssBundle}</style>`, norm.url);
+          signals = {
+            ...signals,
+            primary_color: signals.primary_color || enriched.primary_color,
+            secondary_color: signals.secondary_color || enriched.secondary_color,
+            accent_color: signals.accent_color || enriched.accent_color,
+          };
+        }
+      } catch {
+        // Non-blocking
+      }
+    }
 
     const workerUrl = (Deno.env.get('CREATIVE_RENDER_WORKER_URL') || '').trim().replace(/\/+$/, '');
     const workerSecret = (Deno.env.get('CREATIVE_RENDER_WORKER_SECRET') || '').trim();
@@ -4431,6 +4483,12 @@ Deno.serve(async (req) => {
     } else {
       for (const img of signals.product_image_urls.slice(0, 4)) {
         savedCaptures.push({ name: img.label, url: img.url, source: 'site_image' });
+      }
+      for (const wc of workerCaptures) {
+        if (savedCaptures.length >= 6) break;
+        if (wc?.data_url) {
+          savedCaptures.push({ name: wc.label, url: wc.data_url, source: 'chromium_capture' });
+        }
       }
     }
 
@@ -5824,14 +5882,33 @@ Deno.serve(async (req) => {
               .filter((h: SceneFocusHighlight | null): h is SceneFocusHighlight => Boolean(h))
           : [];
 
+        // Scope Vision screen-focus highlights STRICTLY to the scene(s) displaying the real product capture
+        // so highlights NEVER leak onto non-capture scenes (e.g. Scene 6 CTA) and hold the screen overlay too long!
+        const captureSceneCandidates = brief.reel_script.scenes.filter((sc: any) => {
+          const sIdx = Number(sc?.index || 0);
+          const plannedUrl = String(sc?.planned_media?.url || '');
+          const matchedOverride = sceneMediaOverrides.some(
+            (ov) => ov.url === resolvedRealScreenUrl && (Number(ov.slot) === sIdx || (ov.slot === 'development' && sIdx === 3)),
+          );
+          return plannedUrl === resolvedRealScreenUrl || sc?.media_requirement === 'real_screen_capture' || matchedOverride;
+        });
+        const scenesForFocus =
+          captureSceneCandidates.length > 0
+            ? captureSceneCandidates
+            : brief.reel_script.scenes.length >= 3
+              ? [brief.reel_script.scenes[Math.min(brief.reel_script.scenes.length - 2, 2)]]
+              : brief.reel_script.scenes.slice(0, 1);
+        const allowedFocusSceneIndices = new Set(scenesForFocus.map((sc: any) => Number(sc?.index || 3)));
+
         let visionHighlights: SceneFocusHighlight[] = [];
         if (isUploadedRealScreen && resolvedRealScreenUrl && manualBodyHighlights.length === 0) {
-          visionHighlights = await detectScreenFocusHighlightsWithVision({
+          const rawVisionHl = await detectScreenFocusHighlightsWithVision({
             imageUrl: resolvedRealScreenUrl,
-            scenes: brief.reel_script.scenes,
+            scenes: scenesForFocus,
             creativeDirection: extraNotes || brief.creative_direction || '',
             brandName: brandKit.name || '',
           });
+          visionHighlights = rawVisionHl.filter((h) => allowedFocusSceneIndices.has(Number(h.scene_index || 0)));
         }
 
         const scenesWithManual =
@@ -5852,8 +5929,19 @@ Deno.serve(async (req) => {
           extraNotes: extraNotes || brief.creative_direction || '',
           brandName: brandKit.name || '',
         });
-        brief.reel_script = { ...brief.reel_script, scenes: focusBuilt.scenes };
-        (brief as any).focus_highlights = focusBuilt.focusHighlights;
+        const scopedFocusHighlights =
+          manualBodyHighlights.length > 0
+            ? focusBuilt.focusHighlights
+            : focusBuilt.focusHighlights.filter((h) => allowedFocusSceneIndices.has(Number(h.scene_index || 0)));
+        brief.reel_script = {
+          ...brief.reel_script,
+          scenes: focusBuilt.scenes.map((sc: any) =>
+            manualBodyHighlights.length > 0 || allowedFocusSceneIndices.has(Number(sc.index || 0))
+              ? sc
+              : { ...sc, focus_highlights: [] },
+          ),
+        };
+        (brief as any).focus_highlights = scopedFocusHighlights;
       }
 
       // Optional dispatch to Phase-2 Remotion Cloud Worker for Reels 9:16
@@ -5908,6 +5996,7 @@ Deno.serve(async (req) => {
               : `${sanitizeScopeId(targetCompanyId)}/creative-agent/${insertedJob.id}`;
             const mp4Path = `${jobStorageBase}/${ts}_reel_9_16_hd.mp4`;
             const coverPath = `${jobStorageBase}/${ts}_reel_9_16_cover.jpg`;
+            const qaSheetPath = `${jobStorageBase}/${ts}_reel_9_16_qa_sheet.jpg`;
             const rawScenes = Array.isArray(brief?.reel_script?.scenes) && brief.reel_script.scenes.length > 0
               ? brief.reel_script.scenes
               : [
@@ -5917,9 +6006,10 @@ Deno.serve(async (req) => {
                   { index: 4, narration: `${brief.cta || brandKit.default_cta || 'Solicite su demostración'} hoy mismo.` },
                 ];
 
-            const [mp4Sign, coverSign, voiceSynth, recentBrandClipKeysSet] = await Promise.all([
+            const [mp4Sign, coverSign, qaSheetSign, voiceSynth, recentBrandClipKeysSet] = await Promise.all([
               adminClient.storage.from('marketing_assets').createSignedUploadUrl(mp4Path),
               adminClient.storage.from('marketing_assets').createSignedUploadUrl(coverPath),
+              adminClient.storage.from('marketing_assets').createSignedUploadUrl(qaSheetPath),
               synthesizeCommercialReelVoiceScenes({
                 scenes: rawScenes,
                 voiceEngine: requestedVoiceEngine,
@@ -5944,6 +6034,7 @@ Deno.serve(async (req) => {
             ]);
             const mp4PublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(mp4Path).data?.publicUrl || null;
             const coverPublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(coverPath).data?.publicUrl || null;
+            const qaSheetPublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(qaSheetPath).data?.publicUrl || null;
 
             const reelStyle = requestedReelStyle;
 
@@ -5997,6 +6088,9 @@ Deno.serve(async (req) => {
                         mp4_public_url: mp4PublicUrl,
                         cover_signed_url: coverSign.data.signedUrl,
                         cover_public_url: coverPublicUrl,
+                        ...(qaSheetSign.data?.signedUrl
+                          ? { qa_sheet_signed_url: qaSheetSign.data.signedUrl, qa_sheet_public_url: qaSheetPublicUrl }
+                          : {}),
                       }
                     : null,
               }),
@@ -6387,14 +6481,16 @@ Deno.serve(async (req) => {
           : `${sanitizeScopeId(targetCompanyId)}/creative-agent/${jobId}`;
         const mp4Path = `${rerenderJobBase}/${ts}_reel_logo_hd.mp4`;
         const coverPath = `${rerenderJobBase}/${ts}_reel_logo_cover.jpg`;
+        const qaSheetPath = `${rerenderJobBase}/${ts}_reel_logo_qa_sheet.jpg`;
         const rawScenes = Array.isArray(updatedBrief?.reel_script?.scenes) && updatedBrief.reel_script.scenes.length > 0
           ? updatedBrief.reel_script.scenes
           : [{ index: 1, narration: `${updatedBrief.headline || jobRow.title}.` }];
 
         const voiceEngine: ReelVoiceEngine = updatedBrief.voice_engine === 'elevenlabs' ? 'elevenlabs' : 'edge_tts';
-        const [mp4Sign, coverSign, voiceSynth] = await Promise.all([
+        const [mp4Sign, coverSign, qaSheetSign, voiceSynth] = await Promise.all([
           adminClient.storage.from('marketing_assets').createSignedUploadUrl(mp4Path),
           adminClient.storage.from('marketing_assets').createSignedUploadUrl(coverPath),
+          adminClient.storage.from('marketing_assets').createSignedUploadUrl(qaSheetPath),
           synthesizeCommercialReelVoiceScenes({
             scenes: rawScenes,
             voiceEngine,
@@ -6417,6 +6513,7 @@ Deno.serve(async (req) => {
 
         const mp4PublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(mp4Path).data?.publicUrl || null;
         const coverPublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(coverPath).data?.publicUrl || null;
+        const qaSheetPublicUrl = adminClient.storage.from('marketing_assets').getPublicUrl(qaSheetPath).data?.publicUrl || null;
 
         const wRes = await fetch(`${workerUrl.replace(/\/$/, '')}/render-reel`, {
           method: 'POST',
@@ -6462,6 +6559,9 @@ Deno.serve(async (req) => {
                     mp4_public_url: mp4PublicUrl,
                     cover_signed_url: coverSign.data.signedUrl,
                     cover_public_url: coverPublicUrl,
+                    ...(qaSheetSign.data?.signedUrl
+                      ? { qa_sheet_signed_url: qaSheetSign.data.signedUrl, qa_sheet_public_url: qaSheetPublicUrl }
+                      : {}),
                   }
                 : null,
           }),

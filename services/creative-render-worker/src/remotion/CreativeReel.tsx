@@ -1497,20 +1497,49 @@ function resolveRealScreenWindowAndTimeline(params: {
   outroStartFrame: number;
   sceneDirectives?: ReelSceneDirectiveProps[];
   focusHighlights?: SceneFocusHighlight[];
+  realScreenSceneIndices?: number[] | null;
 }): {
   stageStartFrame: number;
   stageEndFrame: number;
   items: ResolvedFocusHighlightItem[];
 } {
-  const { timings, fps, hookEndFrame, outroStartFrame, sceneDirectives, focusHighlights } = params;
+  const { timings, fps, hookEndFrame, outroStartFrame, sceneDirectives, focusHighlights, realScreenSceneIndices } = params;
   const off = timings.offset ?? 0.25;
   const sents = timings.sentences || [];
   const words = timings.words || [];
-  const list = collectEnabledFocusHighlights(sceneDirectives, focusHighlights);
+  const explicitCaptureScenes = Array.isArray(realScreenSceneIndices)
+    ? Array.from(
+        new Set(
+          realScreenSceneIndices
+            .map((n) => Math.round(Number(n)))
+            .filter((n) => Number.isFinite(n) && n >= 1 && (sents.length === 0 || n <= sents.length)),
+        ),
+      ).sort((a, b) => a - b)
+    : [];
+
+  const rawList = collectEnabledFocusHighlights(sceneDirectives, focusHighlights);
+  // Keep ONLY highlights belonging to the actual product-capture scene(s) so RealScreenSpotlightStage
+  // NEVER bleeds across subsequent real-people scenes (e.g. Scenes 4-6)!
+  const list =
+    explicitCaptureScenes.length > 0
+      ? rawList.filter((hl) => explicitCaptureScenes.includes(Math.round(Number(hl.scene_index || 0))))
+      : rawList;
 
   let stageStartFrame = hookEndFrame + Math.round(Math.max(24, outroStartFrame - hookEndFrame) * 0.2);
   let stageEndFrame = Math.max(stageStartFrame + 24, outroStartFrame - 4);
-  if (list.length > 0 && sents.length > 0) {
+  if (explicitCaptureScenes.length > 0 && sents.length > 0) {
+    const firstIdx0 = Math.max(0, Math.min(sents.length - 1, explicitCaptureScenes[0] - 1));
+    const lastIdx0 = Math.max(firstIdx0, Math.min(sents.length - 1, explicitCaptureScenes[explicitCaptureScenes.length - 1] - 1));
+    const sStart = Math.round(((sents[firstIdx0]?.start ?? 0) + off) * fps);
+    stageStartFrame = Math.max(firstIdx0 === 0 ? 0 : hookEndFrame - 2, Math.min(outroStartFrame - 30, sStart - 2));
+    if (sents[lastIdx0]?.end) {
+      const nextSentStart = lastIdx0 + 1 < sents.length && sents[lastIdx0 + 1]?.start
+        ? Math.round((sents[lastIdx0 + 1].start + off) * fps) - 2
+        : outroStartFrame - 4;
+      const sEnd = Math.round((sents[lastIdx0].end + off) * fps) + 4;
+      stageEndFrame = Math.min(outroStartFrame - 4, Math.min(nextSentStart, Math.max(stageStartFrame + 36, sEnd)));
+    }
+  } else if (list.length > 0 && sents.length > 0) {
     const firstSceneIdx0 = Math.max(0, Math.min(sents.length - 1, (list[0].scene_index || 2) - 1));
     const lastSceneIdx0 = Math.max(
       firstSceneIdx0,
@@ -1523,6 +1552,13 @@ function resolveRealScreenWindowAndTimeline(params: {
       const sEnd = Math.round((sents[lastSceneIdx0].end + off) * fps) + 8;
       stageEndFrame = Math.min(outroStartFrame - 4, Math.max(stageStartFrame + 48, sEnd));
     }
+  } else if (sents.length >= 3) {
+    // Default single middle demo scene (Scene 3) instead of covering the entire remainder of the reel!
+    const midIdx0 = Math.min(sents.length - 2, 2);
+    const sStart = Math.round(((sents[midIdx0]?.start ?? 0) + off) * fps);
+    const sEnd = Math.round(((sents[midIdx0]?.end ?? (sents[midIdx0]?.start ?? 0) + 3.0) + off) * fps);
+    stageStartFrame = Math.max(hookEndFrame - 2, Math.min(outroStartFrame - 36, sStart - 2));
+    stageEndFrame = Math.min(outroStartFrame - 4, Math.max(stageStartFrame + 36, sEnd + 4));
   }
   const stageSpan = Math.max(24, stageEndFrame - stageStartFrame);
 
@@ -2791,6 +2827,7 @@ const GlassCardsAgencyReel916: React.FC<ReelCompositionProps> = ({
         outroStartFrame,
         sceneDirectives,
         focusHighlights,
+        realScreenSceneIndices: workflowDemo?.real_screen_scene_indices,
       })
     : null;
   const isRealScreenActiveGlass = Boolean(
@@ -2946,6 +2983,7 @@ const CinemaKpiReel916: React.FC<ReelCompositionProps> = ({
         outroStartFrame,
         sceneDirectives,
         focusHighlights,
+        realScreenSceneIndices: workflowDemo?.real_screen_scene_indices,
       })
     : null;
   const isRealScreenActiveCinema = Boolean(
@@ -3127,6 +3165,7 @@ const EditorialCleanReel916: React.FC<ReelCompositionProps> = ({
         outroStartFrame,
         sceneDirectives,
         focusHighlights,
+        realScreenSceneIndices: workflowDemo?.real_screen_scene_indices,
       })
     : null;
   const isRealScreenActiveEd = Boolean(
@@ -3332,6 +3371,7 @@ const ExecutiveTabletReel916: React.FC<ReelCompositionProps> = ({
         outroStartFrame,
         sceneDirectives,
         focusHighlights,
+        realScreenSceneIndices: workflowDemo?.real_screen_scene_indices,
       })
     : null;
   const isRealScreenActiveExec = Boolean(
@@ -3731,7 +3771,8 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
   const ctaFontSize = cleanCta.length > 40 ? 26 : coverCtaMultiLine ? 30 : 34;
   const maxLen = Math.max(line1.length, line2.length, 10);
   const titleSize = Math.min(92, Math.max(60, Math.floor(920 / (maxLen * 0.62))));
-  const coverBrandLabel = String(brand.website_domain || cleanName).trim();
+  const coverDomainText = String(brand.website_domain || '').trim().toLowerCase();
+  const coverBrandLabel = coverDomainText || cleanName;
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#F7F8FC', fontFamily: resolveBrandFont(brand.font_family), overflow: 'hidden' }}>
@@ -3914,7 +3955,14 @@ export const CreativeReelCover916: React.FC<ReelCompositionProps> = ({
           >
             {cleanCta}
           </div>
-          <div style={{ fontSize: 34, fontWeight: 800, color: '#071640', letterSpacing: -0.4 }}>
+          <div
+            style={{
+              fontSize: coverDomainText ? 26 : 32,
+              fontWeight: coverDomainText ? 700 : 800,
+              color: coverDomainText ? '#475569' : '#071640',
+              letterSpacing: coverDomainText ? 0.1 : -0.4,
+            }}
+          >
             {coverBrandLabel}
           </div>
         </div>

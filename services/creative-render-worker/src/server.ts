@@ -3048,6 +3048,40 @@ export async function renderReelJob(body: any): Promise<{
   const headline = String(brief.headline || brandKit.name || 'Control total').slice(0, 72);
 
   const rawDemo = brief?.workflow_demo && typeof brief.workflow_demo === 'object' ? brief.workflow_demo : null;
+  // Determine the exact 1-based scene index(es) that own the real product capture so RealScreenSpotlightStage
+  // ONLY plays during those scene(s) and NEVER bleeds over subsequent real-people video shots!
+  const realScreenSceneIndices: number[] = [];
+  if (realScreenDataUrl && rawWorkflowScreenUrl) {
+    for (const ov of sceneMediaOverrides) {
+      if (ov.url === rawWorkflowScreenUrl) {
+        const sNum =
+          typeof ov.slot === 'number'
+            ? ov.slot
+            : /^\d+$/.test(String(ov.slot || ''))
+              ? Number(ov.slot)
+              : ov.slot === 'opening'
+                ? 1
+                : ov.slot === 'closing'
+                  ? Math.max(1, rawScenes.length)
+                  : Math.min(Math.max(1, rawScenes.length - 1), 3);
+        if (sNum >= 1 && !realScreenSceneIndices.includes(sNum)) realScreenSceneIndices.push(sNum);
+      }
+    }
+    if (realScreenSceneIndices.length === 0) {
+      rawScenes.forEach((sc: any, idx: number) => {
+        if (
+          sc?.planned_media?.url === rawWorkflowScreenUrl ||
+          sc?.media_requirement === 'real_screen_capture'
+        ) {
+          realScreenSceneIndices.push(Number(sc?.index) || idx + 1);
+        }
+      });
+    }
+    if (realScreenSceneIndices.length === 0 && rawScenes.length >= 3) {
+      realScreenSceneIndices.push(Math.min(rawScenes.length - 1, 3));
+    }
+  }
+
   const workflowDemo: ReelWorkflowDemoProps | undefined = rawDemo
     ? {
         opening_context_label: String(rawDemo.opening_context_label || 'SITUACIÓN REAL').slice(0, 36),
@@ -3070,6 +3104,7 @@ export async function renderReelJob(body: any): Promise<{
             : null,
         real_screen_data_url: realScreenDataUrl,
         real_screen_size: realScreenSize,
+        real_screen_scene_indices: realScreenSceneIndices.length > 0 ? realScreenSceneIndices : null,
         ...(brief?.avoid_illustrated_demo || rawDemo.avoid_illustrated_demo || sceneMediaOverrides.some((m) => m.media_type === 'video' && (m.slot === 'development' || Number(m.slot) >= 2))
           ? { avoid_illustrated_demo: true }
           : {}),
@@ -3424,6 +3459,7 @@ const VISION_QA_SHEET_COST_USD = 0.0018;
 async function auditContactSheetWithVision(params: {
   sheetPath: string;
   brandName: string;
+  websiteDomain?: string;
   approvedHeadline?: string;
   exactCta: string;
   hasSignature: boolean;
@@ -3459,15 +3495,20 @@ async function auditContactSheetWithVision(params: {
         ? 'Captura real del producto subida por el cliente: SÍ.'
         : 'Captura real del producto: NO (PROHIBIDO mostrar teléfonos genéricos falsos o tarjetas "Paso 1/2/3").';
 
+    const domainNote = params.websiteDomain
+      ? `Dominio web oficial permitido en portada y cierre: "${params.websiteDomain}" (URL web válida del Brand Kit; NUNCA la reportes como nombre de marca mal escrito).`
+      : '';
     const prompt = [
       'Eres un auditor ESTRICTO de calidad visual para Reels comerciales 9:16 (sin permisividad).',
       'Recibes una hoja de contacto 4x2 con 8 fotogramas reales del reel exportado (cuadro 1 = portada, cuadros 2-7 = cuerpo, cuadro 8 = cierre).',
-      `Nombre EXACTO de marca (Brand Kit): "${params.brandName}" (PROHIBIDO escribir variantes como "${params.brandName} AI" o cambiar mayúsculas/minúsculas en textos o subtítulos; el dominio web pequeño en minúsculas sí es válido).`,
+      `Nombre EXACTO de marca (Brand Kit): "${params.brandName}" (PROHIBIDO escribir variantes no autorizadas como "${params.brandName} AI" o cambiar mayúsculas/minúsculas en el nombre de la marca; el dominio web del Brand Kit en portada/cierre y el logotipo oficial del cliente sí son válidos).`,
+      domainNote,
       `CTA exacto esperado en portada y cierre: "${params.exactCta}".`,
       approvedTopicNote,
       hispanicClause,
       `Firma gráfica esperada en el cierre: ${params.hasSignature ? 'SÍ (debe verse logo + firma)' : 'NO (NO debe inventarse ninguna firma)'}.`,
       captureClause,
+      'IMPORTANTE SOBRE CAPTURAS REALES DEL PRODUCTO: Cuando un cuadro muestre una captura real del software/app subida por el propio cliente (dentro de un teléfono o monitor de demostración), los textos internos y mensajes propios de esa interfaz son UI auténtica del producto; NO los reportes como infracción de "Qué evitar" (la lista "Qué evitar" aplica a fotos/videos stock, escenarios, vestuario, personas y subtítulos/guion).',
       avoidClause,
       'Evalúa visualmente CADA UNO de los 8 cuadros y responde SOLO JSON válido:',
       '{"approved": true|false, "score": 0..100, "blocking_es": ["..."], "warnings_es": ["..."]}',
@@ -3582,6 +3623,7 @@ export async function runPostRenderQaGate(params: {
   outroDurationS?: number;
   introCoverS?: number;
   brandName: string;
+  websiteDomain?: string;
   approvedHeadline?: string;
   exactCta: string;
   hasSignature: boolean;
@@ -3728,6 +3770,7 @@ export async function runPostRenderQaGate(params: {
     visionRes = await auditContactSheetWithVision({
       sheetPath: tech.contact_sheet_path,
       brandName: params.brandName,
+      websiteDomain: params.websiteDomain,
       approvedHeadline: params.approvedHeadline,
       exactCta: params.exactCta,
       hasSignature: params.hasSignature,
@@ -4470,6 +4513,7 @@ app.post('/render-reel', async (req, res) => {
       outroDurationS: 1.75,
       introCoverS: 0.9,
       brandName: String(brandObj?.name || 'Marca'),
+      websiteDomain: String(brandObj?.website_domain || '').trim(),
       approvedHeadline: String(briefObj?.headline || req.body?.topic || '').slice(0, 140),
       exactCta: String(briefObj?.cta || brandObj?.default_cta || 'Solicite una demo'),
       hasSignature: Boolean(brandObj?.signature_url),
@@ -4523,6 +4567,7 @@ app.post('/render-reel', async (req, res) => {
         outroDurationS: 1.75,
         introCoverS: 0.9,
         brandName: String(brandObj?.name || 'Marca'),
+        websiteDomain: String(brandObj?.website_domain || '').trim(),
         approvedHeadline: String(briefObj?.headline || req.body?.topic || '').slice(0, 140),
         exactCta: String(briefObj?.cta || brandObj?.default_cta || 'Solicite una demo'),
         hasSignature: Boolean(brandObj?.signature_url),
@@ -4542,6 +4587,28 @@ app.post('/render-reel', async (req, res) => {
     }
 
     const resolvedKitId = String(req.body?.brand_kit_id || req.body?.brand_kit?.id || '').trim() || null;
+    const targets = req.body?.upload_targets || {};
+
+    // Upload 4x2 QA contact sheet (via signed URL or service creds) so both passed and blocked renders expose visual evidence
+    if (
+      qaReport.contact_sheet_path &&
+      (targets.qa_sheet_signed_url || (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY))
+    ) {
+      try {
+        qaReport.contact_sheet_url = await uploadAssetFile({
+          companyId: company_id,
+          brandKitId: resolvedKitId,
+          jobId: job_id,
+          fileName: 'reel_9_16_qa_sheet.jpg',
+          filePath: qaReport.contact_sheet_path,
+          contentType: 'image/jpeg',
+          signedUploadUrl: targets.qa_sheet_signed_url,
+          publicUrl: targets.qa_sheet_public_url,
+        });
+      } catch {
+        // Non-blocking audit artifact
+      }
+    }
 
     // If STILL failing after automatic retry, NEVER deliver a broken reel — fail cleanly with plain Spanish explanation & refund!
     if (!qaReport.passed) {
@@ -4573,7 +4640,6 @@ app.post('/render-reel', async (req, res) => {
       return;
     }
 
-    const targets = req.body?.upload_targets || {};
     const [mp4Url, coverUrl] = await Promise.all([
       uploadAssetFile({
         companyId: company_id,
@@ -4596,22 +4662,6 @@ app.post('/render-reel', async (req, res) => {
         publicUrl: targets.cover_public_url,
       }),
     ]);
-
-    // Optional non-blocking upload of 4x2 QA contact sheet when Supabase service creds are configured
-    if (qaReport.contact_sheet_path && SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
-      try {
-        qaReport.contact_sheet_url = await uploadAssetFile({
-          companyId: company_id,
-          brandKitId: resolvedKitId,
-          jobId: job_id,
-          fileName: 'reel_9_16_qa_sheet.jpg',
-          filePath: qaReport.contact_sheet_path,
-          contentType: 'image/jpeg',
-        });
-      } catch {
-        // Non-blocking audit artifact
-      }
-    }
 
     await notifyCallback(String(callback_url || ''), {
       job_id,
