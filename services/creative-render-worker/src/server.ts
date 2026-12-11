@@ -2284,6 +2284,8 @@ export async function resolveMovingVideoClips(params: {
       if (params.disableNetworkCatalogFallback) return null;
       const actionMatchedUnused = semanticCandidates.find((u) => {
         if (usedMixkitUrls.has(u) || usedPlannedUrls.has(u)) return false;
+        // Never reuse a catalog clip that this account already used recently (QA blocks it anyway).
+        if (recentBrandSet.has(`mixkit:${u}`)) return false;
         const meta = AUDITED_BRIGHT_CLIP_CATALOG.find((c) => c.url === u);
         return Boolean(meta?.actions.includes(sceneActionIntent));
       });

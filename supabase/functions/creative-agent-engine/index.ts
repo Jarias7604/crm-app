@@ -369,7 +369,7 @@ async function verifyStockCandidateWithVisionEdge(params: {
 ` +
     `PASO 3: quality_ok=false si falla CUALQUIERA de las reglas 1-6 de abajo; si no, quality_ok=true.
 
-`;
+` +
     `RECHAZA INMEDIATAMENTE (approved=false) si ocurre CUALQUIERA de estos fallos:
 ` +
     `0. match_score < 6 (la toma NO ilustra lo que dice la frase).
