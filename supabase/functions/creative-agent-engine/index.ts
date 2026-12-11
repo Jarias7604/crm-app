@@ -1086,7 +1086,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
         .slice(0, 3)
         .join(', ');
       const planned: PlannedSceneMedia = {
-        url: chosenVideo.large_video_url || chosenVideo.video_url,
+        url: chosenVideo.video_url || chosenVideo.large_video_url,
         preview_thumbnail_url: chosenVideo.preview_image_url || null,
         source: 'pixabay_live_video',
         media_type: 'video',
@@ -2506,10 +2506,10 @@ Deno.serve(async (req) => {
       }
       const prompt =
         `${rawPrompt}\n` +
-        `REGLAS ESTRICTAS DE PRECISIÓN VISUAL (PROHIBIDO ALUCINAR):\n` +
-        `1. Primero observa realmente qué hay en cada cuadro (Cuadro 1 = portada, Cuadros 2-7 = video con subtítulos, Cuadro 8 = tarjeta de cierre con logo y botón CTA). Incluye "observed_es" describiendo brevemente lo visible.\n` +
-        `2. "Qué evitar" aplica SOLO a escenas visuales inequívocas o lenguaje explícitamente excluido; NUNCA rechaces palabras normales del tema/titular aprobado por el cliente ni inventes objetos diminutos que no estén claramente visibles en primer plano.\n` +
-        `3. Marca approved=false (y escribe en blocking_es) ÚNICAMENTE ante un fallo REAL e INEQUÍVOCO: caricaturas/ilustraciones/manos sueltas sin personas reales, pantalla negra/corrupta, texto severamente encimado e ilegible, pantalla genérica falsa "Paso 1/2/3" o teléfono inventado cuando NO se subió captura real, o una escena visual claramente prohibida. Dudas menores van en warnings_es con approved=true.`;
+        `REGLAS ESTRICTAS DE PRECISIÓN VISUAL (PROHIBIDO ALUCINAR O FALSOS POSITIVOS):\n` +
+        `1. Cada cuadro en esta hoja 4x2 está reducido a 360×640 px (escala 1/3 de 1080×1920). Los subtítulos karaoke aparecen palabra por palabra (ver 1 a 4 palabras en mitad de frase es 100% normal e intencional), y el botón CTA puede envolverse en 2 líneas.\n` +
+        `2. NO rechaces por OCR borroso en miniatura de 360px ni por palabras normales del titular/tema aprobado por el cliente (como "domingo", "equipo", "voluntarios", "turnos", el nombre de la marca o el CTA). El texto exacto del CTA ya viene validado por código; revisa solo que el botón sea visible y no esté cortado fuera de pantalla ni encimado sobre otro texto.\n` +
+        `3. Marca approved=false (y escribe en blocking_es) ÚNICAMENTE ante un fallo VISUAL REAL e INEQUÍVOCO: caricaturas/ilustraciones/manos sueltas sin personas reales, pantalla negra/corrupta, bloques de texto severamente encimados e ilegibles, pantalla genérica falsa "Paso 1/2/3" o teléfono inventado cuando NO se subió captura real, o una escena visual claramente prohibida por "Qué evitar". Dudas menores van en warnings_es con approved=true.`;
       try {
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 22_000);
