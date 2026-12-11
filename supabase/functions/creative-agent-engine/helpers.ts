@@ -2360,6 +2360,9 @@ const UNIVERSAL_CONFLICT_BEAUTY_FASHION_RX =
 const UNIVERSAL_CONFLICT_VINYL_MUSIC_RX =
   /\b(vinyl|turntable|phonograph|record[\s-]?player|stylus|tonearm|gramophone|dj|disco)\b/i;
 
+const UNIVERSAL_CONFLICT_MEDICAL_RX =
+  /\b(doctor|physician|medical[\s-]?professional|stethoscope|hospital|clinic|scrubs|lab[\s-]?coat|nurse|surgeon|pharmacy|pharmacist|patient|dentist|dental)\b/i;
+
 export function evaluateClipActionFit(params: {
   tags: string;
   actionIntent: SceneActionIntent;
@@ -2398,6 +2401,13 @@ export function evaluateClipActionFit(params: {
   const wantsMusicVinyl = /\b(vinyl|turntable|music|dj|phonograph|concert)\b/.test(qNorm);
   if (!wantsMusicVinyl && UNIVERSAL_CONFLICT_VINYL_MUSIC_RX.test(tagsNorm)) {
     return { ok: false, bonus: 0, reason: `setting_conflict_vinyl_music (${tagsRaw.slice(0, 56)})` };
+  }
+
+  const wantsMedical =
+    ['health', 'dental', 'veterinary'].includes(ind) ||
+    /\b(doctor|clinic|hospital|medical|health|dental|dentist|vet|nurse|pharmacy|paciente|medico|clinica|salud)\b/.test(qNorm);
+  if (!wantsMedical && UNIVERSAL_CONFLICT_MEDICAL_RX.test(tagsNorm)) {
+    return { ok: false, bonus: 0, reason: `setting_conflict_medical (${tagsRaw.slice(0, 56)})` };
   }
 
   const hasHuman = /\b(people|person|man|woman|men|women|team|group|family|families|friends|smiling|volunteer|volunteers|worker|owner|manager|doctor|dentist|chef|customer|client|patient|staff|colleagues|coworkers|pastor|preacher|student|teacher|children|kids|accountant|lawyer|architect|engineer|mechanic|trainer|coach|agent|employee|businessman|businesswoman|professional|consultant|executive)\b/.test(tagsNorm);
@@ -6122,10 +6132,23 @@ export function buildShotsFirstTopicQueries(params: {
 
   // 1) Action-anchored queries directly inspired by the topic's human reality
   if (/\b(mensaje|whatsapp|celular|notificacion|confirmacion|chat|llamada)\b/.test(normTopic)) {
-    raw.push(`${hisp}person checking smartphone office`, `${hisp}woman typing smartphone smiling`);
+    raw.push(
+      `${hisp}woman smartphone smiling office`,
+      `${params.strictHispanicOnly ? 'latino ' : ''}person checking phone smiling`,
+    );
   }
   if (/\b(equipo|voluntari|turno|coordin|reunion|organiza|lider)\b/.test(normTopic)) {
-    raw.push(`${hisp}team meeting laptop modern office`, `${hisp}colleagues planning tablet bright office`);
+    raw.push(
+      `${params.strictHispanicOnly ? 'latino ' : ''}team meeting laptop office`,
+      `${hisp}colleagues smiling modern office`,
+    );
+  }
+  if (params.strictHispanicOnly) {
+    raw.push(
+      'latina businesswoman laptop smiling',
+      'latino man office tablet smiling',
+      'latin american friends smiling together',
+    );
   }
 
   // 2) Industry-native diverse queries covering opening, work/action, and warm outcome
@@ -6235,7 +6258,7 @@ export function buildShotsFirstTopicQueries(params: {
         .map((q) => sanitizeStockQueryAgainstAvoid(q, avoid, effInd, params.brandVisualKeywords))
         .filter((q) => q.length >= 4),
     ),
-  ).slice(0, 6);
+  ).slice(0, 8);
 }
 
 /**

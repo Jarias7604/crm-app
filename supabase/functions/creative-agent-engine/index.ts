@@ -1431,13 +1431,13 @@ async function harvestVerifiedVisualPoolEdge(params: {
   };
 
   const desiredApprovedCount = sceneCount + 4; // Enough for every scene + 4 verified alternatives for "Cambiar"!
-  const maxPaidCalls = Math.min(24, sceneCount + 10);
+  const maxVideoPaidCalls = hasPexels ? Math.min(18, sceneCount + 10) : Math.min(10, sceneCount + 4);
   const approvedShots: VerifiedVisualShot[] = [];
-  let paidCalls = 0;
+  let videoPaidCalls = 0;
 
   // Evaluate in clean small batches of 4 in parallel for fast Preview response (~3-6s total!)
   for (let idx = 0; idx < videoCandidates.length; idx += 4) {
-    if (approvedShots.length >= desiredApprovedCount || paidCalls >= maxPaidCalls) break;
+    if (approvedShots.length >= desiredApprovedCount || videoPaidCalls >= maxVideoPaidCalls) break;
     const chunk = videoCandidates.slice(idx, idx + 4);
     const verdicts = await Promise.all(
       chunk.map(async (item) => {
@@ -1458,7 +1458,7 @@ async function harvestVerifiedVisualPoolEdge(params: {
       visionAudit.candidates_evaluated += 1;
       if (v.cacheHit) visionAudit.cache_hits += 1;
       else {
-        paidCalls += 1;
+        videoPaidCalls += 1;
         if (v.costUsd > 0) visionAudit.api_calls += 1;
       }
       visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + v.costUsd).toFixed(6));
@@ -1488,13 +1488,14 @@ async function harvestVerifiedVisualPoolEdge(params: {
     }
   }
 
-  // Top up with Vision-verified real HD photos (Pexels + Pixabay) ONLY if video pool still needs more shots!
-  if (approvedShots.length < sceneCount && paidCalls < maxPaidCalls + 4) {
+  // Dedicated Vision-verified HD photo harvest (Pexels + Pixabay) whenever video pool still needs more shots!
+  // Keeps a separate photo budget so strict casting (e.g. Hispanic-only when Pexels is not yet active) ALWAYS fills 100% of scenes!
+  if (approvedShots.length < sceneCount + 2) {
     const photoBatch = await Promise.all(
-      queries.slice(0, 3).map(async (q) => {
+      queries.slice(0, 6).map(async (q) => {
         const [pxPh, pbPh] = await Promise.all([
-          hasPexels ? searchPexelsPhotosLiveEdge(q, 6, { industry: visualIndustry, avoidTerms }) : Promise.resolve([]),
-          hasPixabay ? searchPixabayPhotosLive(q, 6, { industry: visualIndustry, avoidTerms }) : Promise.resolve([]),
+          hasPexels ? searchPexelsPhotosLiveEdge(q, 8, { industry: visualIndustry, avoidTerms }) : Promise.resolve([]),
+          hasPixabay ? searchPixabayPhotosLive(q, 8, { industry: visualIndustry, avoidTerms }) : Promise.resolve([]),
         ]);
         const merged: LiveStockPhotoItem[] = [];
         const maxL = Math.max(pxPh.length, pbPh.length);
@@ -1506,16 +1507,21 @@ async function harvestVerifiedVisualPoolEdge(params: {
       }),
     );
     const photoCandidates: LiveStockPhotoItem[] = [];
-    for (const arr of photoBatch) {
-      for (const p of arr) {
+    const maxPhotoDepth = photoBatch.reduce((m, a) => Math.max(m, a.length), 0);
+    for (let d = 0; d < maxPhotoDepth; d++) {
+      for (const arr of photoBatch) {
+        if (d >= arr.length) continue;
+        const p = arr[d];
         const clipKey = `${p.provider}_photo:${p.id}`;
         if (seenKeys.has(clipKey) || recentClipKeys.has(clipKey)) continue;
         seenKeys.add(clipKey);
         photoCandidates.push(p);
       }
     }
-    for (let idx = 0; idx < photoCandidates.length && approvedShots.length < sceneCount + 2 && paidCalls < maxPaidCalls + 4; idx += 3) {
-      const chunk = photoCandidates.slice(idx, idx + 3);
+    let photoPaidCalls = 0;
+    const maxPhotoPaidCalls = 14;
+    for (let idx = 0; idx < photoCandidates.length && approvedShots.length < sceneCount + 3 && photoPaidCalls < maxPhotoPaidCalls; idx += 4) {
+      const chunk = photoCandidates.slice(idx, idx + 4);
       const verdicts = await Promise.all(
         chunk.map(async (p) => {
           const clipKey = `${p.provider}_photo:${p.id}`;
@@ -1535,7 +1541,7 @@ async function harvestVerifiedVisualPoolEdge(params: {
         visionAudit.candidates_evaluated += 1;
         if (v.cacheHit) visionAudit.cache_hits += 1;
         else {
-          paidCalls += 1;
+          photoPaidCalls += 1;
           if (v.costUsd > 0) visionAudit.api_calls += 1;
         }
         visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + v.costUsd).toFixed(6));
@@ -3504,7 +3510,7 @@ Deno.serve(async (req) => {
       }
       try {
         const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 22_000);
+        const timer = setTimeout(() => ctrl.abort(), 34_000);
         const resp = await fetch('https://api.openai.com/v1/chat/completions', {
           method: 'POST',
           headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },

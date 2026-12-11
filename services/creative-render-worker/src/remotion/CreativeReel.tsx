@@ -1971,12 +1971,14 @@ const RealScreenSpotlightStage: React.FC<{
         style={{
           position: 'absolute',
           left: isPortraitPhoneCapture ? Math.round((1080 - (vpW + 28)) / 2) : 28,
-          top: isPortraitPhoneCapture ? 214 : 222,
+          top: isPortraitPhoneCapture ? 204 : 222,
           width: isPortraitPhoneCapture ? vpW + 28 : vpW,
-          height: isPortraitPhoneCapture ? vpH + 28 : vpH,
+          height: isPortraitPhoneCapture ? vpH + 62 : vpH,
           borderRadius: isPortraitPhoneCapture ? 70 : 30,
           background: isPortraitPhoneCapture ? '#0B1020' : '#0F172A',
           padding: isPortraitPhoneCapture ? 14 : 10,
+          display: isPortraitPhoneCapture ? 'flex' : 'block',
+          flexDirection: 'column',
           boxShadow: isPortraitPhoneCapture
             ? '0 54px 110px rgba(7,22,64,0.38), 0 0 0 3px rgba(255,255,255,0.14) inset'
             : '0 28px 68px rgba(15,23,42,0.24)',
@@ -1988,25 +1990,32 @@ const RealScreenSpotlightStage: React.FC<{
         {isPortraitPhoneCapture && (
           <div
             style={{
-              position: 'absolute',
-              top: 24,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              width: 112,
-              height: 24,
-              borderRadius: 999,
-              background: '#050814',
-              zIndex: 12,
-              pointerEvents: 'none',
+              height: 34,
+              flexShrink: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: '#FFFFFF',
+              borderTopLeftRadius: 56,
+              borderTopRightRadius: 56,
             }}
-          />
+          >
+            <div
+              style={{
+                width: 108,
+                height: 20,
+                borderRadius: 999,
+                background: '#050814',
+              }}
+            />
+          </div>
         )}
         <div
           style={{
             position: 'relative',
             width: '100%',
-            height: '100%',
-            borderRadius: isPortraitPhoneCapture ? 56 : 22,
+            height: isPortraitPhoneCapture ? vpH : '100%',
+            borderRadius: isPortraitPhoneCapture ? '0 0 56px 56px' : 22,
             overflow: 'hidden',
             background: '#F4F6FA',
           }}
