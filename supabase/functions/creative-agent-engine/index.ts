@@ -217,9 +217,9 @@ async function loadBestBrandKitProductCaptureEdge(
         if (label.includes(tok)) score += 6;
       }
       // Match functional UI keywords dynamically without any brand hardcoding
-      if (/\b(voluntari|equipo|turno|calendario|evento|domingo|horario|agenda)\b/.test(hay) && /\b(event|calendario|equipo|chat|turno|hub|mando)\b/.test(label)) score += 12;
-      if (/\b(confirmaci|mensaje|notificaci|chat|whatsapp)\b/.test(hay) && /\b(chat|mensaje|group|asistencia|hub)\b/.test(label)) score += 10;
-      if (/\b(asistencia|registro|seguimiento|panel|metrica|dashboard|control)\b/.test(hay) && /\b(asistencia|mando|dashboard|hub|panel)\b/.test(label)) score += 10;
+      if (/\b(voluntari|equipo|turno|calendario|evento|domingo|horario|agenda)\b/.test(hay) && /\b(event|calendario|turno|hub|mando|asistencia)\b/.test(label)) score += 16;
+      if (/\b(confirmaci|mensaje|notificaci|chat|whatsapp)\b/.test(hay) && /\b(chat|mensaje|group)\b/.test(label)) score += 6;
+      if (/\b(asistencia|registro|seguimiento|panel|metrica|dashboard|control)\b/.test(hay) && /\b(asistencia|mando|dashboard|hub|panel)\b/.test(label)) score += 14;
       if (bansEmpty && /\b(rsvp|auditorio)\b/.test(label)) score -= 12;
       if (score > bestScore) {
         bestScore = score;
@@ -1141,9 +1141,9 @@ async function loadAllBrandKitCapturesEdge(
       for (const tok of tokens) {
         if (label.includes(tok)) score += 6;
       }
-      if (/\b(voluntari|equipo|turno|calendario|evento|domingo|horario|agenda)\b/.test(hay) && /\b(event|calendario|equipo|chat|turno|hub|mando)\b/.test(label)) score += 12;
-      if (/\b(confirmaci|mensaje|notificaci|chat|whatsapp)\b/.test(hay) && /\b(chat|mensaje|group|asistencia|hub)\b/.test(label)) score += 10;
-      if (/\b(asistencia|registro|seguimiento|panel|metrica|dashboard|control)\b/.test(hay) && /\b(asistencia|mando|dashboard|hub|panel)\b/.test(label)) score += 10;
+      if (/\b(voluntari|equipo|turno|calendario|evento|domingo|horario|agenda)\b/.test(hay) && /\b(event|calendario|turno|hub|mando|asistencia)\b/.test(label)) score += 16;
+      if (/\b(confirmaci|mensaje|notificaci|chat|whatsapp)\b/.test(hay) && /\b(chat|mensaje|group)\b/.test(label)) score += 6;
+      if (/\b(asistencia|registro|seguimiento|panel|metrica|dashboard|control)\b/.test(hay) && /\b(asistencia|mando|dashboard|hub|panel)\b/.test(label)) score += 14;
       if (bansEmpty && /\b(rsvp|auditorio)\b/.test(label)) score -= 12;
       // Slight preference for vertical mobile captures for 9:16 Reels
       if (/\b(ios|mobile|movil|phone)\b/.test(label)) score += 3;
@@ -2735,7 +2735,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
   const preselectedShots = Array.isArray(params.preselectedShots) ? params.preselectedShots : [];
   const shotsFirstPromptBlock =
     params.format === 'reel_9_16' && preselectedShots.length > 0
-      ? `\n- TOMAS REALES YA VERIFICADAS POR VISIÓN (OBLIGATORIO: redacta la narración de CADA escena para que describa y coincida EXACTAMENTE con lo que se ve en su toma asignada; así lo que dice la voz es 100% lo que el espectador ve):\n` +
+      ? `\n- TOMAS REALES YA VERIFICADAS POR VISIÓN (OBLIGATORIO: redacta la narración de CADA escena para que describa y coincida EXACTAMENTE con lo que se ve en su toma asignada; así lo que dice la voz es 100% lo que el espectador ve. REGLA EMOCIONAL ESTRICTA: si una toma muestra personas SONRIENDO, relajadas o en retrato profesional, PROHIBIDO escribir palabras negativas de caos, estrés, frustración o confusión en esa escena — redacta esa frase en positivo hablando de claridad, orden, equipo coordinado o tranquilidad para que el gesto facial SIEMPRE coincida con la voz):\n` +
         preselectedShots
           .map(
             (entry) =>
