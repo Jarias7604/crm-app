@@ -798,7 +798,45 @@ async function resolvePlannedSceneMediaOnEdge(params: {
     };
   }
 
-  const scenes = brief.reel_script.scenes;
+  // Ensure agile 2-3s visual pacing (6 Vision-verified shots for 15s reels) so every shot is vetted before render
+  let scenes = [...brief.reel_script.scenes];
+  const anyUserLocked = scenes.some((s: any) => s?.planned_media?.locked_by_preview);
+  if (!anyUserLocked && scenes.length === 5) {
+    let splitIdx = -1;
+    let parts: [string, string] | null = null;
+    for (const candidateIdx of [scenes.length - 1, 0, 2, 3, 1]) {
+      const txt = String(scenes[candidateIdx]?.narration || '').trim();
+      const m = txt.match(/^(.+?[.!?])\s+(.+)$/);
+      if (m && m[1].trim().length >= 8 && m[2].trim().length >= 8) {
+        splitIdx = candidateIdx;
+        parts = [m[1].trim(), m[2].trim()];
+        break;
+      }
+    }
+    if (splitIdx === -1) {
+      let bestIdx = 0;
+      for (let k = 1; k < scenes.length; k++) {
+        if (String(scenes[k]?.narration || '').length > String(scenes[bestIdx]?.narration || '').length) bestIdx = k;
+      }
+      const txt = String(scenes[bestIdx]?.narration || '').trim();
+      const words = txt.split(/\s+/);
+      if (words.length >= 6) {
+        const mid = Math.ceil(words.length / 2);
+        splitIdx = bestIdx;
+        parts = [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
+      }
+    }
+    if (splitIdx >= 0 && parts) {
+      const orig = scenes[splitIdx];
+      scenes.splice(
+        splitIdx,
+        1,
+        { ...orig, narration: parts[0], planned_media: undefined },
+        { ...orig, narration: parts[1], planned_media: undefined },
+      );
+      scenes = scenes.map((s: any, idx: number) => ({ ...s, index: idx + 1 }));
+    }
+  }
   const total = scenes.length;
   const briefText = `${params.topic || ''} ${params.objective || ''} ${params.extraNotes || ''}`;
   const brandFallbackText = `${params.brandKit?.name || ''} ${params.brandKit?.tagline || ''}`;
