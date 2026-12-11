@@ -2506,17 +2506,20 @@ Deno.serve(async (req) => {
       }
       const prompt =
         `${rawPrompt}\n` +
-        `REGLA CLAVE: "Qué evitar" aplica a imágenes visuales o términos explícitamente excluidos; NUNCA rechaces palabras normales del titular o tema aprobado por el cliente (como días de la semana "domingo", "equipo", "voluntarios", "turnos", el nombre de la marca o el CTA oficial).`;
+        `REGLAS ESTRICTAS DE PRECISIÓN VISUAL (PROHIBIDO ALUCINAR):\n` +
+        `1. Primero observa realmente qué hay en cada cuadro (Cuadro 1 = portada, Cuadros 2-7 = video con subtítulos, Cuadro 8 = tarjeta de cierre con logo y botón CTA). Incluye "observed_es" describiendo brevemente lo visible.\n` +
+        `2. "Qué evitar" aplica SOLO a escenas visuales inequívocas o lenguaje explícitamente excluido; NUNCA rechaces palabras normales del tema/titular aprobado por el cliente ni inventes objetos diminutos que no estén claramente visibles en primer plano.\n` +
+        `3. Marca approved=false (y escribe en blocking_es) ÚNICAMENTE ante un fallo REAL e INEQUÍVOCO: caricaturas/ilustraciones/manos sueltas sin personas reales, pantalla negra/corrupta, texto severamente encimado e ilegible, pantalla genérica falsa "Paso 1/2/3" o teléfono inventado cuando NO se subió captura real, o una escena visual claramente prohibida. Dudas menores van en warnings_es con approved=true.`;
       try {
         const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 18_000);
+        const timer = setTimeout(() => ctrl.abort(), 22_000);
         const resp = await fetch('https://api.openai.com/v1/chat/completions', {
           method: 'POST',
           headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'gpt-4o-mini',
+            model: 'gpt-4o',
             temperature: 0,
-            max_tokens: 280,
+            max_tokens: 340,
             response_format: { type: 'json_object' },
             messages: [
               {
@@ -2536,8 +2539,9 @@ Deno.serve(async (req) => {
         }
         const data = await resp.json();
         const pt = Number(data?.usage?.prompt_tokens || 1200);
-        const ct = Number(data?.usage?.completion_tokens || 120);
-        const costUsd = computeGpt4oMiniVisionCostUsd(pt, ct);
+        const ct = Number(data?.usage?.completion_tokens || 140);
+        // Accurate gpt-4o pricing ($2.50 / 1M input, $10.00 / 1M output)
+        const costUsd = Number(((pt * 2.5 + ct * 10.0) / 1_000_000).toFixed(6));
         const parsed = JSON.parse(String(data?.choices?.[0]?.message?.content || '{}'));
         const blocking = Array.isArray(parsed?.blocking_es)
           ? parsed.blocking_es.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 4)
