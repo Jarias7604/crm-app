@@ -48,6 +48,12 @@ import {
   FormatVectorBadge,
 } from '../../components/creative-agent/CreativeIllustrations';
 import { BrandKitModal } from '../../components/creative-agent/BrandKitModal';
+import { PreGenerationChecklist } from '../../components/creative-agent/PreGenerationChecklist';
+import {
+  evaluatePreGenerationReadiness,
+  type ReadinessActionType,
+  type ReadinessItem,
+} from '../../components/creative-agent/preGenReadiness';
 import {
   MediaPickerModal,
   formatMediaSlotLabel,
@@ -83,6 +89,7 @@ import {
   type CreativeJob,
   type CreativeLiveStockPhotoItem,
   type CreativeLiveStockVideoItem,
+  type CreativeServicesHealthResult,
   type CreativeOverviewResponse,
   type CreativeRadarItem,
   type CreativeRules,
@@ -228,6 +235,10 @@ export default function CreativeAgent() {
   const [preExportPlan, setPreExportPlan] = useState<ReelPreviewPlanResult | null>(null);
   const [planningPreview, setPlanningPreview] = useState(false);
   const [preExportOverrides, setPreExportOverrides] = useState<SceneMediaOverride[]>([]);
+  // Paso 2: Guided pre-generation readiness checklist + live service health (OpenAI/Vision, Pexels, Pixabay)
+  const [servicesHealth, setServicesHealth] = useState<CreativeServicesHealthResult | null>(null);
+  const [checkingServices, setCheckingServices] = useState(false);
+  const [allowProceedWithRed, setAllowProceedWithRed] = useState(false);
   // Studio Agency v5.2: Automático vs per-scene manual editor (clip, text, entrance, SFX add/move/volume/remove)
   const [sceneEditMode, setSceneEditMode] = useState<'auto' | 'custom'>('auto');
   const [sceneDrafts, setSceneDrafts] = useState<
@@ -375,9 +386,42 @@ export default function CreativeAgent() {
     [profile?.company_id],
   );
 
+  const runServicesHealthCheck = useCallback(
+    async (force = false, companyIdOverride?: string) => {
+      setCheckingServices(true);
+      try {
+        const res = await creativeAgentService.checkServicesHealth(
+          companyIdOverride || overview?.company?.id || profile?.company_id || undefined,
+          force,
+        );
+        setServicesHealth(res);
+      } catch (err: any) {
+        const errMsg = String(err?.message || 'Error consultando el estado de los servicios');
+        setServicesHealth({
+          checked_at: new Date().toISOString(),
+          all_core_ok: false,
+          services: {
+            openai_vision: { ok: false, configured: false, status: 0, latency_ms: 0, error_es: errMsg },
+            pexels: { ok: false, configured: false, status: 0, latency_ms: 0, error_es: errMsg },
+            pixabay: { ok: false, configured: false, status: 0, latency_ms: 0, error_es: errMsg },
+            render_worker: { ok: false, configured: false, status: 0, latency_ms: 0, error_es: errMsg },
+          },
+        });
+      } finally {
+        setCheckingServices(false);
+      }
+    },
+    [overview?.company?.id, profile?.company_id],
+  );
+
   useEffect(() => {
     loadOverview(false);
   }, [loadOverview]);
+
+  useEffect(() => {
+    if (!overview?.company?.id) return;
+    runServicesHealthCheck(false, overview.company.id);
+  }, [overview?.company?.id, runServicesHealthCheck]);
 
   // Automatic 6-second live polling while Google Cloud Run is rendering a 9:16 MP4 Reel
   const renderingJobId = selectedJob?.status === 'rendering_video' ? selectedJob.id : null;
@@ -572,12 +616,116 @@ export default function CreativeAgent() {
     return false;
   };
 
+  const preGenReadiness = useMemo(
+    () =>
+      evaluatePreGenerationReadiness({
+        format,
+        brandKit: activeBrandKit,
+        customMedia: customPhotos,
+        servicesHealth,
+        checkingServices,
+        topic,
+        objective,
+        cta: studioCta || activeBrandKit?.default_cta || '',
+        extraNotes,
+        voiceId: reelEdgeVoice,
+        durationSeconds: reelDuration,
+        preExportPlan,
+        preExportOverrides,
+        hasUploadedCustomPhoto: Boolean(selectedStudioMedia?.url || selectedStockPhoto),
+      }),
+    [
+      format,
+      activeBrandKit,
+      customPhotos,
+      servicesHealth,
+      checkingServices,
+      topic,
+      objective,
+      studioCta,
+      extraNotes,
+      reelEdgeVoice,
+      reelDuration,
+      preExportPlan,
+      preExportOverrides,
+      selectedStudioMedia?.url,
+      selectedStockPhoto,
+    ],
+  );
+
+  const canLaunchGenerate = preGenReadiness.allGreen || allowProceedWithRed;
+
+  useEffect(() => {
+    setAllowProceedWithRed(false);
+  }, [selectedBrandKitId, format, reelDuration, topic, preExportPlan]);
+
+  const handleReadinessAction = (actionType: ReadinessActionType, item: ReadinessItem) => {
+    if (actionType === 'edit_brand_kit' || actionType === 'fill_brand_from_url') {
+      if (overview?.viewer?.can_admin) {
+        setEditingKit(activeBrandKit || null);
+        setBrandModalOpen(true);
+      } else {
+        toast.error('Solo un administrador puede editar el Brand Kit de esta marca.');
+      }
+      return;
+    }
+    if (actionType === 'upload_product_capture') {
+      setScenePickerTargetIndex(null);
+      setPreExportPickerSceneIndex(preGenReadiness.firstPendingSceneIndex);
+      setMediaPickerOpen(true);
+      return;
+    }
+    if (actionType === 'recheck_services') {
+      runServicesHealthCheck(true);
+      return;
+    }
+    if (actionType === 'focus_topic') {
+      const el = document.querySelector('[data-testid="studio-topic-input"]') as HTMLElement | null;
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus();
+      return;
+    }
+    if (actionType === 'focus_objective') {
+      const el = document.querySelector('[data-testid="studio-objective-input"]') as HTMLElement | null;
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus();
+      return;
+    }
+    if (actionType === 'focus_cta') {
+      const el = document.querySelector('[data-testid="studio-cta-input"]') as HTMLElement | null;
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus();
+      return;
+    }
+    if (actionType === 'focus_voice_duration') {
+      const el = document.querySelector('[data-testid="btn-preview-mix"]') as HTMLElement | null;
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    if (actionType === 'plan_preview') {
+      const btn = document.querySelector('[data-testid="btn-plan-reel-preview"]') as HTMLButtonElement | null;
+      btn?.click();
+      return;
+    }
+    if (actionType === 'fix_scene') {
+      setScenePickerTargetIndex(null);
+      setPreExportPickerSceneIndex(item.scene_index || preGenReadiness.firstPendingSceneIndex || 1);
+      setMediaPickerOpen(true);
+    }
+  };
+
   const handleGenerate = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!overview) return;
     if (!ensureValidActiveBrandKit() || !activeBrandKit) return;
     if (!topic.trim()) {
       toast.error('Escribe qué producto, oferta o beneficio deseas promocionar');
+      return;
+    }
+    if (!canLaunchGenerate) {
+      toast.error(
+        `Faltan ${preGenReadiness.redCount} punto(s) en rojo en la validación guiada. Corrígelos o marca la casilla para continuar con los pendientes.`,
+      );
       return;
     }
 
@@ -2468,6 +2616,7 @@ export default function CreativeAgent() {
                   ) : null}
                 </div>
                 <textarea
+                  data-testid="studio-topic-input"
                   rows={2}
                   required
                   value={topic}
@@ -3266,6 +3415,16 @@ export default function CreativeAgent() {
                 </span>
               </div>
 
+              {/* Paso 2: Guided Pre-Generation Readiness Checklist (green/red + inline fixes + Generate lock) */}
+              <PreGenerationChecklist
+                readiness={preGenReadiness}
+                checkingServices={checkingServices}
+                allowProceedWithRed={allowProceedWithRed}
+                onToggleAllowProceedWithRed={setAllowProceedWithRed}
+                onAction={handleReadinessAction}
+                onRecheckServices={() => runServicesHealthCheck(true)}
+              />
+
               <div className="space-y-2">
                 {format === 'reel_9_16' && (
                   <button
@@ -3278,7 +3437,7 @@ export default function CreativeAgent() {
                     {planningPreview ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0176D3]" />
-                        Armando guion y validando escenas reales (0 cr.)…
+                        Buscando tomas verificadas y armando guion (0 cr.)…
                       </>
                     ) : (
                       <>
@@ -3293,9 +3452,19 @@ export default function CreativeAgent() {
 
                 <button
                   type="submit"
-                  disabled={generating || !viewer.can_generate || (!qEval.isUnlimited && qEval.remaining < effectiveCreditCost(format))}
+                  disabled={
+                    generating ||
+                    !viewer.can_generate ||
+                    !canLaunchGenerate ||
+                    (!qEval.isUnlimited && qEval.remaining < effectiveCreditCost(format))
+                  }
                   data-testid="creative-generate-btn"
-                  className="w-full h-10 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 shadow-sm"
+                  title={
+                    !canLaunchGenerate
+                      ? `Completa los ${preGenReadiness.redCount} punto(s) en rojo o marca la casilla de confirmación para generar`
+                      : undefined
+                  }
+                  className="w-full h-10 rounded-xl bg-[#0176D3] hover:bg-[#0160AC] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed shadow-sm"
                 >
                   {generating ? (
                     <>
@@ -3599,12 +3768,17 @@ export default function CreativeAgent() {
                     </div>
                     <button
                       type="button"
-                      disabled={generating || !viewer.can_generate}
+                      disabled={generating || !viewer.can_generate || !canLaunchGenerate}
+                      title={
+                        !canLaunchGenerate
+                          ? `Completa los ${preGenReadiness.redCount} punto(s) en rojo o marca la casilla para generar`
+                          : undefined
+                      }
                       onClick={() => {
                         const btn = document.querySelector('[data-testid="creative-generate-btn"]') as HTMLButtonElement | null;
                         btn?.click();
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0176D3] hover:bg-[#0284C7] text-white text-[10.5px] font-extrabold cursor-pointer disabled:opacity-55 shrink-0"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0176D3] hover:bg-[#0284C7] text-white text-[10.5px] font-extrabold cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed shrink-0"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
                       Generar este MP4 ({reelDuration} s)

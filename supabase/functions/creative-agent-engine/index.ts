@@ -1663,31 +1663,35 @@ async function listBrandKitCustomPhotos(
   const safeKit = sanitizeScopeId(brandKitId);
   if (!safeKit) return [];
 
-  const results: Array<{ name: string; path: string; url: string; brand_kit_id: string; created_at: string | null }> = [];
+  const results: Array<{ name: string; path: string; url: string; brand_kit_id: string; asset_kind?: 'photo' | 'capture' | 'video'; created_at: string | null }> = [];
   const seenUrls = new Set<string>();
+  const kitRootPrefix = `${companyId}/creative-agent/brand-kits/${safeKit}/`;
   const kitAssetsPrefix = buildBrandKitStoragePrefix(companyId, safeKit, 'assets');
 
   // 1) Primary isolated DB index (`creative_agent_brand_assets` scoped strictly by company_id + brand_kit_id)
   try {
     const { data: rows } = await adminClient
       .from('creative_agent_brand_assets')
-      .select('name, storage_bucket, storage_path, public_url, created_at')
+      .select('name, asset_kind, storage_bucket, storage_path, public_url, created_at')
       .eq('company_id', companyId)
       .eq('brand_kit_id', safeKit)
       .in('asset_kind', ['photo', 'capture', 'video'])
       .order('created_at', { ascending: false })
-      .limit(40);
+      .limit(50);
     for (const row of rows || []) {
       const url = String((row as any).public_url || '').trim();
       const sPath = String((row as any).storage_path || '').trim();
       const sBucket = String((row as any).storage_bucket || 'marketing_assets').trim();
-      if (!url || !sPath.startsWith(`${kitAssetsPrefix}/`) || seenUrls.has(url)) continue;
+      if (!url || !sPath.startsWith(kitRootPrefix) || seenUrls.has(url)) continue;
       seenUrls.add(url);
+      const kindRaw = String((row as any).asset_kind || 'photo');
+      const assetKind = kindRaw === 'capture' || kindRaw === 'video' ? kindRaw : 'photo';
       results.push({
-        name: String((row as any).name || 'Mi archivo').slice(0, 36),
+        name: String((row as any).name || 'Mi archivo').slice(0, 48),
         path: `${sBucket}:${sPath}`,
         url,
         brand_kit_id: safeKit,
+        asset_kind: assetKind,
         created_at: (row as any).created_at || null,
       });
     }
@@ -3543,6 +3547,111 @@ Deno.serve(async (req) => {
     return json({ ok: true, url: mirrored });
   }
 
+  // ── ACTION: check_services_health (Live pre-generation diagnostic for OpenAI/Vision, Pexels, Pixabay & Worker) ──
+  if (action === 'check_services_health') {
+    const force = Boolean(body.force);
+    const nowMs = Date.now();
+    const cached = (globalThis as any).__creativeServicesHealthCache as { ts: number; data: any } | undefined;
+    if (!force && cached && nowMs - cached.ts < 30_000) {
+      return json({ ok: true, ...cached.data, cached: true });
+    }
+
+    const pingWithTimeout = async (
+      url: string,
+      init: RequestInit,
+      timeoutMs = 6000,
+    ): Promise<{ ok: boolean; status: number; latency_ms: number; error_text: string }> => {
+      const t0 = Date.now();
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        const res = await fetch(url, { ...init, signal: ctrl.signal });
+        clearTimeout(timer);
+        const latency_ms = Date.now() - t0;
+        if (res.ok) return { ok: true, status: res.status, latency_ms, error_text: '' };
+        const txt = (await res.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 180);
+        return { ok: false, status: res.status, latency_ms, error_text: txt || `HTTP ${res.status}` };
+      } catch (err: any) {
+        return {
+          ok: false,
+          status: 0,
+          latency_ms: Date.now() - t0,
+          error_text: err?.name === 'AbortError' ? 'Tiempo de espera agotado (>6 s)' : String(err?.message || err).slice(0, 140),
+        };
+      }
+    };
+
+    const openaiKey = (Deno.env.get('OPENAI_API_KEY') || '').trim();
+    const pexelsKey = (Deno.env.get('PEXELS_API_KEY') || '').trim();
+    const pixabayKey = (Deno.env.get('PIXABAY_API_KEY') || '').trim();
+    const workerUrl = (Deno.env.get('CREATIVE_RENDER_WORKER_URL') || '').trim().replace(/\/+$/, '');
+
+    const [openaiRes, pexelsRes, pixabayRes, workerRes] = await Promise.all([
+      openaiKey
+        ? pingWithTimeout('https://api.openai.com/v1/models/gpt-4o', {
+            headers: { Authorization: `Bearer ${openaiKey}` },
+          })
+        : Promise.resolve({ ok: false, status: 0, latency_ms: 0, error_text: 'Falta configurar OPENAI_API_KEY en el servidor.' }),
+      pexelsKey
+        ? pingWithTimeout('https://api.pexels.com/videos/search?query=office&per_page=1', {
+            headers: { Authorization: pexelsKey },
+          })
+        : Promise.resolve({ ok: false, status: 0, latency_ms: 0, error_text: 'Falta configurar PEXELS_API_KEY en el servidor (búsqueda en Pexels inactiva).' }),
+      pixabayKey
+        ? pingWithTimeout(`https://pixabay.com/api/videos/?key=${encodeURIComponent(pixabayKey)}&q=office&per_page=3`, {})
+        : Promise.resolve({ ok: false, status: 0, latency_ms: 0, error_text: 'Falta configurar PIXABAY_API_KEY en el servidor.' }),
+      workerUrl
+        ? pingWithTimeout(`${workerUrl}/health`, {}, 5000)
+        : Promise.resolve({ ok: false, status: 0, latency_ms: 0, error_text: 'CREATIVE_RENDER_WORKER_URL no configurado.' }),
+    ]);
+
+    const formatErr = (name: string, configured: boolean, r: { ok: boolean; status: number; error_text: string }): string | null => {
+      if (r.ok) return null;
+      if (!configured) return r.error_text;
+      if (r.status === 401 || r.status === 403) return `${name}: llave inválida o sin permisos (HTTP ${r.status}).`;
+      if (r.status === 429) return `${name}: límite de cuota/solicitudes alcanzado (HTTP 429).`;
+      return `${name}: error ${r.status ? `HTTP ${r.status}` : 'de conexión'} — ${r.error_text}`.slice(0, 200);
+    };
+
+    const payload = {
+      checked_at: new Date().toISOString(),
+      services: {
+        openai_vision: {
+          ok: openaiRes.ok,
+          configured: Boolean(openaiKey),
+          status: openaiRes.status,
+          latency_ms: openaiRes.latency_ms,
+          error_es: formatErr('OpenAI/Visión', Boolean(openaiKey), openaiRes),
+        },
+        pexels: {
+          ok: pexelsRes.ok,
+          configured: Boolean(pexelsKey),
+          status: pexelsRes.status,
+          latency_ms: pexelsRes.latency_ms,
+          error_es: formatErr('Pexels', Boolean(pexelsKey), pexelsRes),
+        },
+        pixabay: {
+          ok: pixabayRes.ok,
+          configured: Boolean(pixabayKey),
+          status: pixabayRes.status,
+          latency_ms: pixabayRes.latency_ms,
+          error_es: formatErr('Pixabay', Boolean(pixabayKey), pixabayRes),
+        },
+        render_worker: {
+          ok: workerRes.ok,
+          configured: Boolean(workerUrl),
+          status: workerRes.status,
+          latency_ms: workerRes.latency_ms,
+          error_es: formatErr('Worker MP4', Boolean(workerUrl), workerRes),
+        },
+      },
+      all_core_ok: openaiRes.ok && pexelsRes.ok && pixabayRes.ok,
+    };
+
+    (globalThis as any).__creativeServicesHealthCache = { ts: nowMs, data: payload };
+    return json({ ok: true, ...payload, cached: false });
+  }
+
   // ── ACTION: list_custom_photos (STRICTLY scoped by company_id + brand_kit_id) ─────────
   if (action === 'list_custom_photos') {
     const requestedKitId = String(body.brand_kit_id || '').trim();
@@ -3589,7 +3698,8 @@ Deno.serve(async (req) => {
     }
     const expectedPrefix = `${buildBrandKitStoragePrefix(targetCompanyId, kitCheck.id, 'assets')}/`;
     const expectedLogoPrefix = `${buildBrandKitStoragePrefix(targetCompanyId, kitCheck.id, 'logos')}/`;
-    if (!objPath.startsWith(expectedPrefix) && !objPath.startsWith(expectedLogoPrefix)) {
+    const expectedCapturePrefix = `${targetCompanyId}/creative-agent/brand-kits/${kitCheck.id}/captures/`;
+    if (!objPath.startsWith(expectedPrefix) && !objPath.startsWith(expectedLogoPrefix) && !objPath.startsWith(expectedCapturePrefix)) {
       return json(
         {
           ok: false,

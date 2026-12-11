@@ -3721,3 +3721,104 @@ test('55. Strict QA v3 (<90 block): exact brand spelling, full sentences, Montse
   assert.equal(workerSrc.includes('no_duplicate_or_reused_clips'), true);
   assert.equal(workerSrc.includes('real_product_capture_shown'), true);
 });
+
+test('56. Paso 2 Guided Pre-Generation Checklist: Brand Kit, live services health (OpenAI/Pexels/Pixabay), Form, Preview & Generate button lock', async () => {
+  const { evaluatePreGenerationReadiness, topicMentionsProduct } = await import(
+    '../src/components/creative-agent/preGenReadiness.ts'
+  );
+
+  assert.equal(topicMentionsProduct('Organiza turnos y confirmaciones automáticas con la plataforma', '', ''), true);
+  assert.equal(topicMentionsProduct('Vuelve a sonreír con ortodoncia invisible sin dolor', 'Agendar valoración', ''), false);
+
+  const okHealth = {
+    checked_at: new Date().toISOString(),
+    all_core_ok: true,
+    services: {
+      openai_vision: { ok: true, configured: true, status: 200, latency_ms: 140, error_es: null },
+      pexels: { ok: true, configured: true, status: 200, latency_ms: 190, error_es: null },
+      pixabay: { ok: true, configured: true, status: 200, latency_ms: 160, error_es: null },
+      render_worker: { ok: true, configured: true, status: 200, latency_ms: 80, error_es: null },
+    },
+  };
+
+  // 1) Everything complete and verified -> allGreen = true (Generate button unlocked!)
+  const allGood = evaluatePreGenerationReadiness({
+    format: 'reel_9_16',
+    brandKit: {
+      id: 'kit-1',
+      name: 'Marca Demo',
+      logo_url: 'https://cdn.example/logo.png',
+      primary_color: '#2563EB',
+      secondary_color: '#071640',
+      website_domain: 'marcademo.com',
+    },
+    customMedia: [
+      { name: 'Panel real', path: 'c/creative-agent/brand-kits/kit-1/captures/panel.png', url: 'https://cdn.example/panel.png', asset_kind: 'capture', created_at: null },
+    ],
+    servicesHealth: okHealth,
+    topic: 'Organice turnos y confirmaciones automáticas con Marca Demo.',
+    objective: 'Captar líderes y coordinadores para demostración',
+    cta: 'Escríbanos EQUIPO para una demo',
+    voiceId: 'es-GT-AndresNeural',
+    durationSeconds: 15,
+    preExportPlan: {
+      brief: {
+        reel_script: {
+          scenes: [
+            { index: 1, narration: 'Frase 1 completa.', planned_media: { url: 'https://cdn.example/1.mp4', source: 'pexels_live_video', media_type: 'video', needs_review: false } },
+            { index: 2, narration: 'Frase 2 completa.', media_requirement: 'real_screen_capture', planned_media: { url: 'https://cdn.example/panel.png', source: 'user_assigned_media', media_type: 'image', needs_review: false } },
+          ],
+        },
+        workflow_demo: { real_screen_url: 'https://cdn.example/panel.png' },
+      },
+      preview_qa: { score: 96, passed: true, checks: [] },
+      missing_product_capture: false,
+      missing_product_capture_message: null,
+      scenes_needing_review: 0,
+    },
+  });
+  assert.equal(allGood.allGreen, true, `Expected allGreen=true, got red items: ${JSON.stringify(allGood.items.filter((i) => !i.ok))}`);
+  assert.equal(allGood.redCount, 0);
+
+  // 2) Missing Pexels + missing capture on product topic + missing preview -> red items with concrete fix actions!
+  const missingStuff = evaluatePreGenerationReadiness({
+    format: 'reel_9_16',
+    brandKit: {
+      id: 'kit-1',
+      name: 'Marca Demo',
+      logo_url: null,
+      primary_color: '#2563EB',
+      secondary_color: '#071640',
+      website_domain: '',
+    },
+    customMedia: [],
+    servicesHealth: {
+      ...okHealth,
+      all_core_ok: false,
+      services: {
+        ...okHealth.services,
+        pexels: { ok: false, configured: false, status: 0, latency_ms: 0, error_es: 'Falta configurar PEXELS_API_KEY en el servidor.' },
+      },
+    },
+    topic: 'Organice turnos y confirmaciones automáticas en la plataforma.',
+    objective: '',
+    cta: '',
+    voiceId: 'es-GT-AndresNeural',
+    durationSeconds: 15,
+    preExportPlan: null,
+  });
+  assert.equal(missingStuff.allGreen, false);
+  assert.equal(missingStuff.items.find((i) => i.id === 'bk_logo')?.ok, false);
+  assert.equal(missingStuff.items.find((i) => i.id === 'bk_captures')?.ok, false);
+  assert.equal(missingStuff.items.find((i) => i.id === 'svc_pexels')?.ok, false);
+  assert.equal(missingStuff.items.find((i) => i.id === 'svc_pexels')?.detail_es.includes('PEXELS_API_KEY'), true);
+  assert.equal(missingStuff.items.find((i) => i.id === 'prev_plan_exists')?.ok, false);
+
+  // 3) Contract checks: Edge check_services_health & UI checklist + Generate lock
+  const edgeSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  assert.equal(edgeSrc.includes("action === 'check_services_health'"), true);
+  assert.equal(edgeSrc.includes('api.pexels.com/videos/search'), true);
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  assert.equal(uiSrc.includes('<PreGenerationChecklist'), true);
+  assert.equal(uiSrc.includes('!canLaunchGenerate'), true);
+});

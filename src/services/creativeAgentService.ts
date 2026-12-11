@@ -332,6 +332,13 @@ export interface CreativeQaReport {
     api_calls?: number;
   };
   contact_sheet_url?: string | null;
+  phrase_match_table?: Array<{
+    n: number;
+    phrase: string;
+    seen_es: string;
+    matches: boolean | null;
+    media_label?: string;
+  }>;
   attempts?: number;
   vision_cost_usd?: number;
   cache_hits?: number;
@@ -540,11 +547,32 @@ export interface CreativeWinningAngleChip {
   score: number;
 }
 
+export interface CreativeServiceHealthStatus {
+  ok: boolean;
+  configured: boolean;
+  status: number;
+  latency_ms: number;
+  error_es: string | null;
+}
+
+export interface CreativeServicesHealthResult {
+  checked_at: string;
+  cached?: boolean;
+  all_core_ok: boolean;
+  services: {
+    openai_vision: CreativeServiceHealthStatus;
+    pexels: CreativeServiceHealthStatus;
+    pixabay: CreativeServiceHealthStatus;
+    render_worker: CreativeServiceHealthStatus;
+  };
+}
+
 export interface CreativeCustomPhotoItem {
   name: string;
   path: string;
   url: string;
   brand_kit_id?: string;
+  asset_kind?: 'photo' | 'capture' | 'video';
   created_at: string | null;
 }
 
@@ -1102,6 +1130,17 @@ export const creativeAgentService = {
       output_urls: outputUrls,
       thumbnail_url: thumbnailUrl || outputUrls[0],
       ...(briefPatch ? { brief_patch: briefPatch } : {}),
+    });
+  },
+
+  async checkServicesHealth(
+    companyId?: string,
+    force = false,
+  ): Promise<CreativeServicesHealthResult> {
+    return invokeCreativeEngine<CreativeServicesHealthResult>({
+      action: 'check_services_health',
+      ...(companyId ? { company_id: companyId } : {}),
+      force,
     });
   },
 
