@@ -376,7 +376,7 @@ const html = `<!DOCTYPE html>
         <tr>
           <td><strong>v6.1 · QA &amp; CTA Blindado</strong></td>
           <td>Falsos bloqueos QA sobre capturas propias de la app/web, fuga de dirección escénica al CTA/voz, reintentos que borraban tomas aprobadas y vista previa atrapada en errores viejos al cambiar de Brand Kit.</td>
-          <td><strong>Filtro anti-dirección escénica</strong>, <strong>exención Edge+Worker</strong> para capturas del cliente, <strong>match celular/táctil</strong>, prioridad a capturas internas, <strong>reintento quirúrgico</strong> y <strong>vista previa limpia</strong> que omite intentos fallidos al cambiar de marca (con botón <em>Limpiar / Nueva pieza</em>).</td>
+          <td><strong>Filtro anti-dirección escénica</strong>, <strong>exención Edge+Worker</strong> para capturas del cliente, <strong>cero duplicación de capturas</strong> (degradando escenas extra a video/foto real), <strong>match celular/táctil</strong>, <strong>reintento quirúrgico</strong> y <strong>vista previa limpia</strong> al cambiar de marca.</td>
         </tr>
       </tbody>
     </table>
@@ -1067,7 +1067,7 @@ const html = `<!DOCTYPE html>
     </table>
 
     <div class="alert-sample">
-      <strong>Puerta de Verificación Cero Regresiones (v6.1):</strong> Todas las reglas de Fase 1 a v6.1 — <strong>aislamiento multiempresa RLS sin datos fijos</strong>, <strong>autocompletado URL</strong>, <strong>dictado por voz</strong>, <strong>motor Tomas-Primero</strong>, <strong>checklist 100%</strong>, <strong>celular 3D dinámico</strong>, <strong>karaoke 68 px</strong>, <strong>blindaje anti-fuga de dirección escénica en CTA/voz</strong>, <strong>exención Edge+Worker para capturas reales del cliente</strong> y <strong>reintento quirúrgico</strong> — están blindadas en <code>scripts/test-creative-agent.mjs</code> (61 pruebas) y el <strong>Invariant 19</strong> dentro de <code>npm run verify:all</code> (<strong>409 pruebas + TypeScript + Vite build con 0 fallos</strong>).
+      <strong>Puerta de Verificación Cero Regresiones (v6.1):</strong> Todas las reglas de Fase 1 a v6.1 — <strong>aislamiento multiempresa RLS sin datos fijos</strong>, <strong>autocompletado URL</strong>, <strong>dictado por voz</strong>, <strong>motor Tomas-Primero</strong>, <strong>checklist 100%</strong>, <strong>celular 3D dinámico</strong>, <strong>karaoke 68 px</strong>, <strong>blindaje anti-fuga de dirección escénica en CTA/voz</strong>, <strong>exención Edge+Worker para capturas reales del cliente</strong>, <strong>cero duplicación de capturas</strong> y <strong>reintento quirúrgico</strong> — están blindadas en <code>scripts/test-creative-agent.mjs</code> (62 pruebas) y el <strong>Invariant 19</strong> dentro de <code>npm run verify:all</code> (<strong>410 pruebas + TypeScript + Vite build con 0 fallos</strong>).
     </div>
   </div>
   ${ftr(15)}

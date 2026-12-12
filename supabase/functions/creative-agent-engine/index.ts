@@ -1705,23 +1705,23 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       : [];
 
   // Load recent clips used in previous reels across THIS entire tenant account (ALL Brand Kits in company_id!)
-  // AND discover any real product screenshots registered in THIS Brand Kit (asset_kind = 'capture').
-  const [recentBrandClipKeys, bestBrandCapture] = await Promise.all([
+  // AND discover ALL real product screenshots registered in THIS Brand Kit (asset_kind = 'capture') so we NEVER duplicate the same capture across scenes!
+  const [recentBrandClipKeys, allBrandCaptures] = await Promise.all([
     params.adminClient && params.companyId
       ? loadBrandRecentClipKeysEdge(params.adminClient, params.companyId, params.brandKit?.id ? String(params.brandKit.id) : null)
       : Promise.resolve(new Set<string>()),
     params.adminClient && params.companyId && params.brandKit?.id
-      ? loadBestBrandKitProductCaptureEdge(
+      ? loadAllBrandKitCapturesEdge(
           params.adminClient,
           params.companyId,
           String(params.brandKit.id),
           `${briefText} ${scenes.map((s: any) => s?.narration || '').join(' ')}`,
         )
-      : Promise.resolve(null),
+      : Promise.resolve([]),
   ]);
 
   // If the selected Brand Kit has real product captures registered, ensure at least 1 solution/demo scene showcases it with zoom!
-  const effectiveBrandCaptureUrl = bestBrandCapture?.url || null;
+  const effectiveBrandCaptureUrl = allBrandCaptures[0]?.url || null;
   if (
     effectiveBrandCaptureUrl &&
     !scenes.some((s: any) => s?.media_requirement === 'real_screen_capture')
@@ -1843,6 +1843,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
   const visionAudit: VisionCostAudit = { ...emptyAudit, rejected_samples: [] };
   let scenesNeedingReview = 0;
   let anyMissingCapture = false;
+  let assignedProductCaptureCount = 0;
   const resolvedScenes: any[] = [];
 
   for (let arrIdx = 0; arrIdx < total; arrIdx++) {
@@ -1873,50 +1874,86 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       continue;
     }
 
-    // 2) Scene explicitly requires a real product capture / screen recording
+    // 2) Scene explicitly requires a real product capture / screen recording (STRICTLY ZERO DUPLICATE CAPTURES!)
     if (sc.media_requirement === 'real_screen_capture') {
-      const attachedScreenUrl =
-        (sc.planned_media?.locked_by_preview && sc.planned_media?.url && String(sc.planned_media.url).trim()) ||
-        (brief.workflow_demo?.real_screen_url && String(brief.workflow_demo.real_screen_url).trim()) ||
-        uploadedCustomScreenUrl ||
-        null;
-      if (attachedScreenUrl) {
-        const isVid = /\.(mp4|webm|mov)(\?|$)/i.test(attachedScreenUrl);
+      const candidateCaptures: Array<{ url: string; label?: string; clipKey?: string; tags?: string }> = [];
+      if (sc.planned_media?.locked_by_preview && sc.planned_media?.url && String(sc.planned_media.url).trim()) {
+        candidateCaptures.push({
+          url: String(sc.planned_media.url).trim(),
+          label: sc.planned_media.label,
+          clipKey: sc.planned_media.clip_key,
+          tags: sc.planned_media.candidate_tags,
+        });
+      }
+      if (brief.workflow_demo?.real_screen_url && String(brief.workflow_demo.real_screen_url).trim()) {
+        candidateCaptures.push({ url: String(brief.workflow_demo.real_screen_url).trim() });
+      }
+      if (uploadedCustomScreenUrl) {
+        candidateCaptures.push({ url: uploadedCustomScreenUrl });
+      }
+      for (const bc of allBrandCaptures) {
+        if (bc?.url) {
+          candidateCaptures.push({
+            url: bc.url,
+            label: bc.label,
+            clipKey: bc.clip_key,
+            tags: bc.what_is_seen_es,
+          });
+        }
+      }
+
+      const uniqueCapture = candidateCaptures.find(
+        (c) => c.url && !usedClipKeys.has(`url:${c.url}`) && (!c.clipKey || !usedClipKeys.has(c.clipKey)),
+      );
+
+      if (uniqueCapture) {
+        usedClipKeys.add(`url:${uniqueCapture.url}`);
+        if (uniqueCapture.clipKey) usedClipKeys.add(uniqueCapture.clipKey);
+        assignedProductCaptureCount += 1;
+        const isVid = /\.(mp4|webm|mov)(\?|$)/i.test(uniqueCapture.url);
         const planned: PlannedSceneMedia = {
-          url: attachedScreenUrl,
-          preview_thumbnail_url: isVid ? null : attachedScreenUrl,
+          url: uniqueCapture.url,
+          preview_thumbnail_url: isVid ? null : uniqueCapture.url,
           source: 'user_assigned_media',
           media_type: isVid ? 'video' : 'image',
-          label: sc.planned_media?.label || (isVid ? 'Grabación real de la plataforma' : 'Captura real de la plataforma'),
+          label:
+            uniqueCapture.label ||
+            (isVid ? 'Grabación real de la plataforma' : 'Captura real de la plataforma'),
           search_query: '(user_assigned_media)',
-          candidate_tags: sc.planned_media?.candidate_tags || '',
+          candidate_tags: uniqueCapture.tags || sc.planned_media?.candidate_tags || '',
           action_match_verified: true,
           needs_review: false,
           review_reason: null,
           locked_by_preview: true,
-          ...(sc.planned_media?.clip_key ? { clip_key: sc.planned_media.clip_key } : {}),
+          ...(uniqueCapture.clipKey ? { clip_key: uniqueCapture.clipKey } : {}),
         };
         resolvedScenes.push({ ...sc, planned_media: planned });
         continue;
       }
 
-      anyMissingCapture = true;
-      scenesNeedingReview += 1;
-      const planned: PlannedSceneMedia = {
-        url: null,
-        preview_thumbnail_url: null,
-        source: 'missing_product_capture',
-        media_type: 'none',
-        label: 'Falta captura o grabación del producto',
-        search_query: meta.queries[0] || '',
-        candidate_tags: '',
-        action_match_verified: false,
-        needs_review: true,
-        review_reason: 'Falta captura o grabación del producto',
-        locked_by_preview: false,
-      };
-      resolvedScenes.push({ ...sc, planned_media: planned });
-      continue;
+      // If at least one unique product capture is ALREADY assigned earlier in this Reel and no unused captures remain,
+      // NEVER clone the same capture onto extra scenes — seamlessly fall through to real-people footage for this scene!
+      if (assignedProductCaptureCount > 0) {
+        sc.media_requirement = 'real_footage';
+      } else {
+        anyMissingCapture = true;
+        scenesNeedingReview += 1;
+        const planned: PlannedSceneMedia = {
+          url: null,
+          preview_thumbnail_url: null,
+          source: 'missing_product_capture',
+          media_type: 'none',
+          label: 'Falta captura o grabación del producto',
+          search_query: meta.queries[0] || '',
+          candidate_tags: '',
+          action_match_verified: false,
+          needs_review: true,
+          review_reason: 'Falta captura o grabación del producto',
+          locked_by_preview: false,
+        };
+        resolvedScenes.push({ ...sc, planned_media: planned });
+        continue;
+      }
     }
 
     // 3) Preserve already-locked Preview selection ONLY if not already used in an earlier scene or account history (ZERO duplicates!)

@@ -4230,3 +4230,45 @@ test('61. Reel QA resilience: stage-direction Cierre never hijacks CTA/narration
   );
   assert.equal(uiSrc.includes('data-testid="btn-dismiss-failed-job"'), true, 'Failed preview must expose Limpiar / Nueva pieza button');
 });
+
+test('62. Anti-duplicate product capture guard in resolvePlannedSceneMediaOnEdge & concise Pixabay QR/SMS/visitantes queries', async () => {
+  const { buildShotsFirstTopicQueries } = await helpersPromise;
+  const edgeSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+
+  // 1) resolvePlannedSceneMediaOnEdge MUST track every assigned capture in usedClipKeys and NEVER clone the same URL onto extra scenes
+  assert.equal(
+    edgeSrc.includes('let assignedProductCaptureCount = 0;'),
+    true,
+    'resolvePlannedSceneMediaOnEdge must track assignedProductCaptureCount',
+  );
+  assert.equal(
+    edgeSrc.includes('const uniqueCapture = candidateCaptures.find('),
+    true,
+    'resolvePlannedSceneMediaOnEdge must pick only unused product captures against usedClipKeys',
+  );
+  assert.equal(
+    edgeSrc.includes("if (assignedProductCaptureCount > 0) {\n        sc.media_requirement = 'real_footage';") ||
+      edgeSrc.includes("if (assignedProductCaptureCount > 0) {\r\n        sc.media_requirement = 'real_footage';"),
+    true,
+    'Extra real_screen_capture scenes once unique captures are exhausted must downgrade to real_footage instead of duplicating captures',
+  );
+
+  // 2) Concise Pixabay-friendly queries for QR / SMS / visitantes / reportes topics
+  const queries = buildShotsFirstTopicQueries({
+    topic: 'Deja de perder el rastro de los visitantes nuevos. Automatiza el registro de asistencia con QR y seguimiento por SMS.',
+    objective: 'Captar clientes potenciales calificados',
+    industry: 'church',
+    strictHispanicOnly: false,
+  });
+  assert.equal(queries.length >= 4, true, 'Must generate diverse concise queries for QR/SMS/visitantes brief');
+  assert.equal(
+    queries.some((q) => /smartphone|phone/i.test(q)),
+    true,
+    'QR/SMS brief must include smartphone/phone queries',
+  );
+  assert.equal(
+    queries.some((q) => /greeting|talking|laptop/i.test(q)),
+    true,
+    'Visitantes/asistencia/reportes brief must include greeting/talking/laptop queries',
+  );
+});

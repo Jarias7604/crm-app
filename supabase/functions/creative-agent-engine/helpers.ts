@@ -6181,17 +6181,25 @@ export function buildShotsFirstTopicQueries(params: {
 
   const raw: string[] = [];
 
-  // 1) Action-anchored queries directly inspired by the topic's human reality
-  if (/\b(mensaje|whatsapp|celular|notificacion|confirmacion|chat|llamada)\b/.test(normTopic)) {
+  // 1) Action-anchored queries directly inspired by the topic's human reality (concise 2-4 words for high Pixabay hit rate)
+  if (/\b(mensaje|sms|whatsapp|celular|telefono|notificacion|confirmacion|chat|llamada|qr|codigo|escan)\b/.test(normTopic)) {
     raw.push(
-      `${hisp}woman smartphone smiling office`,
-      `${params.strictHispanicOnly ? 'latino ' : ''}person checking phone smiling`,
+      `${hisp}woman smartphone smiling`,
+      `${params.strictHispanicOnly ? 'latino ' : ''}person checking phone`,
+      `${hisp}man smartphone smiling`,
+    );
+  }
+  if (/\b(visitante|bienvenida|registro|asistencia|entrada|culto|servicio|reporte|datos|panel|tablero)\b/.test(normTopic)) {
+    raw.push(
+      `${hisp}people greeting smiling`,
+      `${hisp}man laptop office`,
+      `${hisp}friends talking smiling`,
     );
   }
   if (/\b(equipo|voluntari|turno|coordin|reunion|organiza|lider)\b/.test(normTopic)) {
     raw.push(
-      `${params.strictHispanicOnly ? 'latino ' : ''}team meeting laptop office`,
-      `${hisp}colleagues smiling modern office`,
+      `${params.strictHispanicOnly ? 'latino ' : ''}team meeting laptop`,
+      `${hisp}colleagues smiling office`,
     );
   }
   if (params.strictHispanicOnly) {
@@ -6234,10 +6242,12 @@ export function buildShotsFirstTopicQueries(params: {
       `${hisp}executive smiling modern office`,
     ],
     church: [
-      `${hisp}community volunteers smiling together`,
-      `${hisp}friends greeting warmly smiling`,
-      `${hisp}team organizing event tablet`,
-      `volunteers helping community smiling`,
+      `${hisp}friends greeting smiling`,
+      `${hisp}people talking smiling`,
+      `${hisp}community volunteers smiling`,
+      `${hisp}man smartphone smiling`,
+      `${hisp}team meeting laptop`,
+      `happy family smiling`,
     ],
     restaurant: [
       `${hisp}chef cooking restaurant kitchen`,
