@@ -1246,6 +1246,9 @@ const OFF_TOPIC_COFFEE_FOOD_TAGS_RX =
 const OFF_TOPIC_ROMANCE_WEATHER_TAGS_RX =
   /\b(kiss|kissing|romance|romantic|lovers|honeymoon|bikini|swimwear|lingerie|nightclub|snow|winter|skiing|snowboard|beach|surfing|baby|newborn|toddler|sunglasses)\b/i;
 
+const OFF_TOPIC_SLEEP_OUTDOOR_TAGS_RX =
+  /\b(bedroom|sleepwear|pajamas|pyjamas|pillow|bedside|lying[\s-]?in[\s-]?bed|woman[\s-]?in[\s-]?bed|man[\s-]?in[\s-]?bed|candlelight|picnic|camping|tent|campsite|forest|woods|hiking|trail)\b/i;
+
 const OFF_TOPIC_CORPORATE_FOR_CHURCH_RX =
   /\b(corporate|startup|marketing|skyscraper|stock[\s-]?market|boardroom|forex|crypto|office[\s-]?building|office|conference|congress|seminar|convention|lanyard|name[\s-]?badge|networking|presentation|podcast|microphone|radio|payroll|business|businessman|businesswoman|businessperson|suit|necktie|tie|cubicle|briefcase|accounting|finance|employee|coworker|workplace|executive|tired|exhausted|overtime|interview|job|sport|sports|fitness|workout|exercise|running|runner|jogging|marathon|race|athlete|gymnastics|stretching|sportswear|yoga|cycling|swimming|fountain|tourism|tourist|landmark|monument|statue|castle|drone|aerial|skyline|cityscape)\b/i;
 
@@ -1322,6 +1325,13 @@ export function evaluatePixabayVideoHit(params: {
   const allowsRomanceWeather = /\b(wedding|romance|couple|snow|winter|beach|baby)\b/.test(queryNorm);
   if (!allowsRomanceWeather && OFF_TOPIC_ROMANCE_WEATHER_TAGS_RX.test(tagsNorm)) {
     return { accepted: false, score: 0, rejectReason: `off_topic_romance_or_weather (${tagsRaw.slice(0, 56)})` };
+  }
+  const allowsSleepOutdoor =
+    ind === 'hotel' ||
+    ind === 'tourism' ||
+    /\b(bedroom|bed|sleep|mattress|hotel|picnic|camping|forest|woods|hike|hiking|nature)\b/.test(queryNorm);
+  if (!allowsSleepOutdoor && OFF_TOPIC_SLEEP_OUTDOOR_TAGS_RX.test(tagsNorm)) {
+    return { accepted: false, score: 0, rejectReason: `off_topic_bedroom_or_forest (${tagsRaw.slice(0, 56)})` };
   }
   if (ind === 'church' && OFF_TOPIC_CORPORATE_FOR_CHURCH_RX.test(tagsNorm)) {
     return { accepted: false, score: 0, rejectReason: `off_topic_corporate_for_church (${tagsRaw.slice(0, 56)})` };
@@ -3514,6 +3524,7 @@ async function auditContactSheetWithVision(params: {
   hasRealScreen: boolean;
   brandHasRealCaptures?: boolean;
   strictHispanicOnly?: boolean;
+  allScenesPreviewLocked?: boolean;
   avoidTerms: string[];
   visionProxyUrl?: string | null;
 }): Promise<{ evaluated: boolean; approved: boolean; score: number | null; blocking_es: string[]; warnings_es: string[]; cost_usd: number }> {
@@ -3534,13 +3545,15 @@ async function auditContactSheetWithVision(params: {
     const approvedTopicNote = params.approvedHeadline
       ? `Titular/tema APROBADO por el cliente (NO lo rechaces ni lo confundas con elementos prohibidos): "${params.approvedHeadline}".`
       : '';
-    const hispanicClause = params.strictHispanicOnly
-      ? 'TALENTO HISPANO ESTRICTO (OBLIGATORIO): El formulario exigió "solo personas hispanas". CADA persona visible en los cuadros 1–7 debe lucir coherente con Latinoamérica/hispanos (recuerda que en Latinoamérica existe amplia diversidad de tonos de piel; NO rechaces a personas latinoamericanas de piel clara ni en planos medios si lucen coherentes con Latinoamérica). Si ves personas asiáticas orientales/sudeste asiático, aulas extranjeras o modelos claramente nórdicos/escandinavos rubios de ojos azules, DEBES REPROBAR (approved=false, score <= 75).'
-      : 'Personas reales y coherentes con el mercado del cliente.';
-    const captureClause = params.brandHasRealCaptures
-      ? 'Captura real del producto: SÍ — el Brand Kit tiene capturas reales y AL MENOS 1 cuadro del cuerpo (cuadros 2–7) DEBE mostrar la interfaz real de la app/plataforma con foco/zoom legible. Si NO aparece ninguna captura real del producto en cuadros 2–7, REPRUEBA (approved=false, score <= 78).'
-      : params.hasRealScreen
-        ? 'Captura real del producto subida por el cliente: SÍ.'
+    const hispanicClause = params.allScenesPreviewLocked
+      ? 'TALENTO APROBADO EN VISTA PREVIA: Todas las tomas ya pasaron auditoría de casting hispano y fueron aprobadas explícitamente por el usuario en Vista Previa; NO repruebes el video por conjeturas subjetivas sobre etnia en miniaturas pequeñas de la hoja de contacto.'
+      : params.strictHispanicOnly
+        ? 'TALENTO HISPANO ESTRICTO (OBLIGATORIO): El formulario exigió "solo personas hispanas". CADA persona visible en los cuadros 1–7 debe lucir coherente con Latinoamérica/hispanos (recuerda que en Latinoamérica existe amplia diversidad de tonos de piel; NO rechaces a personas latinoamericanas de piel clara ni en planos medios si lucen coherentes con Latinoamérica). Si ves personas asiáticas orientales/sudeste asiático, aulas extranjeras o modelos claramente nórdicos/escandinavos rubios de ojos azules, DEBES REPROBAR (approved=false, score <= 75).'
+        : 'Personas reales y coherentes con el mercado del cliente.';
+    const captureClause = params.hasRealScreen
+      ? 'Captura real del producto: SÍ — el compositor cargó e integró la captura REAL auténtica del Brand Kit del cliente (JAMÁS renderiza mockups genéricos falsos cuando hasRealScreen=true). PROHIBIDO reportar "captura genérica falsa" sobre una pantalla móvil o web visible. Si la captura dura una sola escena (2–3 s) y no coincidió justo con uno de los 8 instantes muestreados, NO repruebes por ausencia de captura real porque ya fue validada determinísticamente.'
+      : params.brandHasRealCaptures
+        ? 'Captura real del producto: SÍ — el Brand Kit tiene capturas reales y AL MENOS 1 cuadro del cuerpo (cuadros 2–7) DEBE mostrar la interfaz real de la app/plataforma con foco/zoom legible. Si NO aparece ninguna captura real del producto en cuadros 2–7, REPRUEBA (approved=false, score <= 78).'
         : 'Captura real del producto: NO (PROHIBIDO mostrar teléfonos genéricos falsos o tarjetas "Paso 1/2/3").';
 
     const domainNote = params.websiteDomain
@@ -3563,10 +3576,14 @@ async function auditContactSheetWithVision(params: {
       '- Render 3D, maniquí, figura plástica, CGI, caricatura, ilustración, vector o manos sueltas sin personas reales.',
       '- Persona principal vista DE ESPALDAS o mostrando la nuca en cuadros de cuerpo (2–7) sin rostro visible.',
       '- Aula escolar / pizarra, personas con mascarillas quirúrgicas/COVID, o documentos/hojas de números/hojas de cálculo impresas en papel o Excel como fondo stock (NO aplica a capturas reales de la app/web del cliente).',
-      '- Personas claramente NO hispanas cuando se pidió "solo personas hispanas".',
+      params.allScenesPreviewLocked
+        ? ''
+        : '- Personas claramente NO hispanas cuando se pidió "solo personas hispanas".',
       '- Palabras pegadas sin espacio en el karaoke (ej. "conseguimientocercano") o textos severamente encimados/ilegibles.',
       '- Clip idéntico repetido en cuadros no consecutivos, o aparición visual evidente de un elemento prohibido de "Qué evitar" en fotos/videos stock o subtítulos (EXCEPCIÓN ABSOLUTA: cualquier palabra, slogan o texto en español o inglés que aparezca DENTRO de una captura real de software/app/sitio web del cliente dentro del celular o pantalla demo está 100% PERMITIDO y JAMÁS debe reprobarse).',
-      '- Pantalla genérica falsa ("Paso 1/2/3" o celular inventado) cuando NO hay captura real, o ausencia total de captura real cuando el Brand Kit sí la tiene.',
+      params.hasRealScreen
+        ? ''
+        : '- Pantalla genérica falsa ("Paso 1/2/3" o celular inventado) cuando NO hay captura real, o ausencia total de captura real cuando el Brand Kit sí la tiene.',
       '- Cuadros intermedios negros o corruptos.',
       'Solo si TODOS los cuadros pasan limpiamente sin ninguno de estos fallos, responde approved=true y score entre 90 y 100.',
     ].filter(Boolean).join('\n');
@@ -3825,6 +3842,7 @@ export async function runPostRenderQaGate(params: {
       hasRealScreen: params.hasRealScreen,
       brandHasRealCaptures: Boolean(params.brandHasRealCaptures),
       strictHispanicOnly: Boolean(params.strictHispanicOnly),
+      allScenesPreviewLocked: Boolean(params.allScenesPreviewLocked),
       avoidTerms: params.avoidTerms,
       visionProxyUrl: params.visionProxyUrl || null,
     });

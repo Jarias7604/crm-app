@@ -1573,6 +1573,8 @@ export interface VisionCandidateVerdict {
   match_score?: number;
   /** v5: passes every hard quality rule (real people, not 3D, not back-turned, region, avoid terms). */
   quality_ok?: boolean;
+  /** v6.3: factual Spanish description of what Vision actually sees in the frame. */
+  what_is_seen_es?: string;
 }
 
 export interface VisionCostAudit {
@@ -3537,34 +3539,32 @@ export function buildSceneFallbackQueriesFromScene(params: {
     if (coreWords.length >= 3) fallbacks.push(coreWords.slice(-3).join(' '));
   }
 
-  if (params.strictHispanicOnly) {
-    if (ind === 'dental' || ind === 'health') {
-      fallbacks.push(
-        'hispanic woman smiling teeth portrait',
-        'latina woman happy smile portrait',
-        'hispanic doctor smiling clinic',
-        'latino man smiling portrait happy',
-      );
-    } else if (ind === 'consulting' || params.actionIntent === 'office_desk_work' || params.actionIntent === 'product_screen_demo') {
-      fallbacks.push(
-        'hispanic business team meeting laptop office',
-        'latina businesswoman working laptop office',
-        'hispanic man office laptop smiling',
-        'latino colleagues talking bright office',
-      );
-    } else {
-      fallbacks.push(
-        'hispanic people smiling modern office',
-        'latino team working laptop together',
-      );
-    }
+  // v6.3: universal action-driven concrete fallbacks for ANY industry (ZERO ethnicity prefixes that starve Pixabay!)
+  const sceneTextNorm = `${params.subject || ''} ${params.action || ''} ${params.visualCue || ''} ${params.narration || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (/\b(papel|anotando|anotar|libreta|cuaderno|escrib|lista|formulario|hoja|writing|notebook|clipboard)\b/.test(sceneTextNorm)) {
+    fallbacks.push('person writing notebook pen', 'man writing clipboard notes', 'woman writing paper desk');
+  }
+  if (/\b(estres|confus|frustra|caos|preocup|abrumad|perdiendo|problema|demora|stressed|worried)\b/.test(sceneTextNorm)) {
+    fallbacks.push('worried person checking smartphone', 'stressed person working desk', 'thoughtful person looking phone');
+  }
+  if (/\b(qr|escan|mensaje|sms|whatsapp|notificaci|bienvenida|celular|telefono|movil|phone|smartphone)\b/.test(sceneTextNorm)) {
+    fallbacks.push('smiling woman reading smartphone', 'person scanning smartphone screen', 'man smiling looking phone');
+  }
+  if (/\b(reporte|tablero|metrica|tiempo real|computadora|laptop|sistema|plataforma|control|dashboard)\b/.test(sceneTextNorm)) {
+    fallbacks.push('man working laptop smiling', 'colleagues looking laptop table', 'woman smiling tablet computer');
+  }
+  if (/\b(bienvenid|visitante|comunidad|equipo|voluntario|servicio|atencion|cliente|sonri|feliz|cierre|demo|prueba)\b/.test(sceneTextNorm)) {
+    fallbacks.push('smiling people greeting warmly', 'happy team talking together', 'friendly person smiling camera');
   }
 
   if (ind === 'church') {
     if (params.actionIntent === 'checking_phone' || /\bpastor\b/.test(qL)) {
       fallbacks.push('man looking at smartphone evening', 'person checking phone night');
     } else {
-      fallbacks.push('church volunteer team helping', 'church fellowship smiling people');
+      fallbacks.push('friendly people greeting smiling', 'smiling team talking tablet', 'church volunteer team helping');
     }
   } else if (ind === 'consulting') {
     fallbacks.push(
@@ -4988,6 +4988,9 @@ const OFF_TOPIC_COFFEE_FOOD_TAGS_RX =
 const OFF_TOPIC_ROMANCE_WEATHER_TAGS_RX =
   /\b(kiss|kissing|romance|romantic|lovers|honeymoon|bikini|swimwear|lingerie|nightclub|snow|winter|skiing|snowboard|beach|surfing|baby|newborn|toddler|sunglasses)\b/i;
 
+const OFF_TOPIC_SLEEP_OUTDOOR_TAGS_RX =
+  /\b(bedroom|sleepwear|pajamas|pyjamas|pillow|bedside|lying[\s-]?in[\s-]?bed|woman[\s-]?in[\s-]?bed|man[\s-]?in[\s-]?bed|candlelight|picnic|camping|tent|campsite|forest|woods|hiking|trail)\b/i;
+
 const OFF_TOPIC_CORPORATE_FOR_CHURCH_RX =
   /\b(corporate|startup|marketing|skyscraper|stock[\s-]?market|boardroom|forex|crypto|office[\s-]?building|office|conference|congress|seminar|convention|lanyard|name[\s-]?badge|networking|presentation|podcast|microphone|radio|payroll|business|businessman|businesswoman|businessperson|suit|necktie|tie|cubicle|briefcase|accounting|finance|employee|coworker|workplace|executive|tired|exhausted|overtime|interview|job|sport|sports|fitness|workout|exercise|running|runner|jogging|marathon|race|athlete|gymnastics|stretching|sportswear|yoga|cycling|swimming|fountain|tourism|tourist|landmark|monument|statue|castle|drone|aerial|skyline|cityscape)\b/i;
 
@@ -5038,6 +5041,14 @@ export function evaluatePixabayMediaRelevance(params: {
     return { accepted: false, score: 0, rejectReason: `off_topic_romance_or_weather (${tagsRaw.slice(0, 60)})` };
   }
 
+  const allowsSleepOutdoor =
+    ind === 'hotel' ||
+    ind === 'tourism' ||
+    /\b(bedroom|bed|sleep|mattress|hotel|picnic|camping|forest|woods|hike|hiking|nature)\b/.test(queryNorm);
+  if (!allowsSleepOutdoor && OFF_TOPIC_SLEEP_OUTDOOR_TAGS_RX.test(tagsNorm)) {
+    return { accepted: false, score: 0, rejectReason: `off_topic_bedroom_or_forest (${tagsRaw.slice(0, 60)})` };
+  }
+
   // Universal cross-setting conflict rejection (prevents forklifts in accounting, hairdressers in ERP, vinyl records, etc.)
   const wantsWarehouseOrConstruction =
     params.actionIntent === 'warehouse_logistics' ||
@@ -5083,8 +5094,8 @@ export function evaluatePixabayMediaRelevance(params: {
       /\b(phone|smartphone|mobile|cellphone|pastor)\b/.test(queryNorm) &&
       !/\b(volunteer|volunteers|team|meeting|community|family|worship|sunday|service)\b/.test(queryNorm);
     const isExplicitPeopleOrLaptopQuery =
-      /\b(greeting|friends|family|laptop|tablet|smiling)\b/.test(queryNorm) &&
-      !/\b(church|volunteer|volunteers|ministry|worship|pastor)\b/.test(queryNorm);
+      /\b(writing|notebook|clipboard|notes|pen|paper|stressed|worried|thoughtful|qr|scan|greeting|friends|family|laptop|tablet|computer|smiling|talking|welcome|friendly|team|people|person|man|woman)\b/.test(queryNorm) &&
+      !/\b(church|volunteer|volunteers|ministry|worship|chapel|bible|pray|pastor)\b/.test(queryNorm);
     if (isPhoneScene) {
       if (!/\b(phone|smartphone|mobile|cellphone|texting)\b/i.test(tagsNorm)) {
         return { accepted: false, score: 0, rejectReason: `church_phone_scene_mismatch (${tagsRaw.slice(0, 60)})` };

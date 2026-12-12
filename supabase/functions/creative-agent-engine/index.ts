@@ -331,6 +331,7 @@ async function verifyStockCandidateWithVisionEdge(params: {
         matches_scene_context: meta.matches_scene_context !== false,
         match_score: typeof meta.match_score === 'number' ? meta.match_score : undefined,
         quality_ok: typeof meta.quality_ok === 'boolean' ? meta.quality_ok : undefined,
+        what_is_seen_es: typeof meta.what_is_seen_es === 'string' ? meta.what_is_seen_es : undefined,
         reason_es: String(cachedRow.reason || (cachedRow.approved ? 'Aprobado desde caché de Visión' : 'Rechazado desde caché de Visión')),
       };
       visionMemoryCacheEdge.set(memKey, cachedVerdict);
@@ -392,19 +393,19 @@ async function verifyStockCandidateWithVisionEdge(params: {
     `PASO 3: quality_ok=false si falla CUALQUIERA de las reglas 1-6 de abajo; si no, quality_ok=true.
 
 ` +
-    `RECHAZA INMEDIATAMENTE (approved=false) si ocurre CUALQUIERA de estos fallos:
+    `RECHAZA INMEDIATAMENTE (approved=false, quality_ok=false) si ocurre CUALQUIERA de estos fallos:
 ` +
     `0. match_score < 5 (la toma NO acompaña ni ilustra la frase ni el rubro).
 ` +
     `1. Es render 3D, maniquí, figura plástica, CGI, arte IA, ilustración, vector, dibujo, pintura, caricatura, ícono o animación (NO es persona real filmada en cámara).
 ` +
-    `2. La persona principal está totalmente DE ESPALDAS (solo se ve la nuca, ningún rostro visible). Perfil, tres cuartos o una persona mirando naturalmente su celular/laptop con el rostro visible SÍ es quality_ok=true (NO marques is_hands_or_illustration_or_abstract=true si se ve la persona/rostro).
+    `2. La persona principal está totalmente DE ESPALDAS (solo nuca sin rostro) O su CABEZA/ROSTRO ESTÁ CORTADO fuera del encuadre (cuerpo/torso sin rostro visible). Perfil, tres cuartos o mirando su celular/laptop/cuaderno con rostro visible SÍ es quality_ok=true.
 ` +
-    `3. Aparecen AULAS escolares / pizarras de escuela (salvo rubro "education"), MASCARILLAS / cubrebocas quirúrgicos o COVID, o DOCUMENTOS IMPRESOS / hojas de números / reportes financieros en papel como fondo principal (salvo que la frase hable exactamente de eso).
+    `3. Plano demasiado lejano/arquitectónico (fachada de edificio, calle o plaza vacía con personas diminutas a lo lejos sin rostro reconocible), O escena de bosque/picnic/camping/dormitorio/pijama/acostado en cama cuando la escena es comercial o profesional.
 ` +
-    `4. Muestra ÚNICAMENTE primer plano extremo de manos/teclado/objetos sueltos sin ninguna persona ni rostro reconocible, telas/texturas o salas vacías sin gente.
+    `4. Aulas escolares / pizarras (salvo rubro "education"), mascarillas quirúrgicas/COVID, primer plano extremo de solo manos sin persona, o salas vacías sin gente.
 ` +
-    `5. Muestra visualmente cualquier elemento de "PROHIBIDO MOSTRAR" o pertenece a un rubro incompatible o está oscura/borrosa.
+    `5. Contradicción emocional grave (ej. familia riendo feliz en un picnic o celebrando cuando la escena describe estrés, frustración, confusión o pérdida de clientes), O viola "PROHIBIDO MOSTRAR", O está oscura/borrosa.
 ` +
     (strictHisp
       ? `6. REGLA HISPANA ESTRICTA: alguna persona visible claramente NO luce hispana/latina (ej. rasgos asiáticos orientales, rubia nórdica/escandinava de ojos azules, o entorno con carteles en idiomas asiáticos/extranjeros).
@@ -412,7 +413,7 @@ async function verifyStockCandidateWithVisionEdge(params: {
 `
       : `
 `) +
-    `APRUEBA (approved=true) tomas reales, nítidas y bien iluminadas que acompañen con naturalidad la frase (match_score >= 5), con personas reales (de frente, tres cuartos, perfil o mirando su pantalla/celular con rostro visible) en un entorno coherente con "${params.visualIndustry}"${strictHisp ? ' y cumpliendo 100% el perfil hispano/latino' : ''}. Nunca rechaces un buen B-roll profesional por esperar un cliché o estereotipo que está prohibido en "PROHIBIDO MOSTRAR".
+    `APRUEBA (approved=true) ÚNICAMENTE tomas reales, nítidas, con rostro humano visible sin cortes y bien iluminadas que acompañen con naturalidad la acción y emoción de la frase (match_score >= 6; usa 5 solo si es B-roll coherente del mismo tono/rubro)${strictHisp ? ' cumpliendo el perfil hispano/latino' : ''}.
 
 ` +
     `Devuelve SOLO JSON exacto: ` +
@@ -495,8 +496,9 @@ async function verifyStockCandidateWithVisionEdge(params: {
       : parsed.matches_scene_context === false ? 2 : 5;
     const matchesCtx = matchScore >= 5;
     const qualityOk = parsed.quality_ok !== false && isReal && !isHandsOrIllust && !violatesAvoid && matchesRegion;
-    // v6: approve clean quality shots that naturally illustrate/accompany the spoken phrase (match_score >= 5).
-    const approved = qualityOk && matchesCtx;
+    // v6.3: strong visual match (match_score >= 6) approves immediately; match_score === 5 with qualityOk serves as clean tone-coherent B-roll fallback.
+    const approved = qualityOk && matchScore >= 6;
+    const whatSeenEs = String(parsed.what_is_seen_es || '').trim().slice(0, 140);
 
     const verdict: VisionCandidateVerdict = {
       approved,
@@ -507,10 +509,11 @@ async function verifyStockCandidateWithVisionEdge(params: {
       matches_scene_context: matchesCtx,
       match_score: matchScore,
       quality_ok: qualityOk,
+      ...(whatSeenEs ? { what_is_seen_es: whatSeenEs } : {}),
       reason_es: String(
-        (!matchesCtx && parsed.what_is_seen_es ? `No ilustra la frase: se ve ${parsed.what_is_seen_es}` : '') ||
+        (!matchesCtx && whatSeenEs ? `No ilustra la frase: se ve ${whatSeenEs}` : '') ||
           parsed.reason_es ||
-          (approved ? 'Personas reales coherentes con la escena' : 'Descartado por auditoría visual'),
+          (approved ? whatSeenEs || 'Personas reales coherentes con la escena' : 'Descartado por auditoría visual'),
       ).slice(0, 140),
     };
     visionMemoryCacheEdge.set(memKey, verdict);
@@ -1261,8 +1264,8 @@ async function verifyPoolCandidateWithVisionEdge(params: {
     `PROHIBIDO MOSTRAR (Qué evitar): ${avoidSample}\n\n` +
     `RECHAZA (approved=false) si ocurre CUALQUIERA de estos defectos:\n` +
     `1. Render 3D, maniquí, figura plástica, CGI, arte IA, ilustración, vector o caricatura.\n` +
-    `2. Persona principal totalmente DE ESPALDAS (solo nuca sin rostro). Perfil, tres cuartos o mirando su celular/laptop con rostro visible SÍ es válido.\n` +
-    `3. Aulas escolares / pizarras (salvo rubro "education"), mascarillas quirúrgicas/COVID o documentos/hojas de números en papel como fondo.\n` +
+    `2. Persona principal totalmente DE ESPALDAS (solo nuca sin rostro) O cabeza/rostro cortado fuera del encuadre (cuerpo sin cabeza visible). Perfil, tres cuartos o mirando su celular/laptop con rostro visible SÍ es válido.\n` +
+    `3. Plano lejano de fachada/edificio/plaza con personas diminutas a lo lejos, bosque/picnic/camping o dormitorio/cama/pijama (salvo rubro hotel/turismo), aulas escolares / pizarras (salvo rubro "education"), mascarillas quirúrgicas/COVID o documentos/hojas de números en papel como fondo.\n` +
     `4. Primer plano extremo de solo manos/objetos sin rostro reconocible, sala vacía, o imagen oscura/borrosa.\n` +
     `5. Viola algún elemento de "PROHIBIDO MOSTRAR" o pertenece a un rubro ajeno.\n` +
     medicalGuardLine +
@@ -1736,6 +1739,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
   missing_product_capture_message: string | null;
   scenes_needing_review: number;
   vision_audit: VisionCostAudit;
+  verified_pool: VerifiedVisualShot[];
 }> {
   const emptyAudit: VisionCostAudit = {
     max_candidates_per_scene: MAX_VISION_CANDIDATES_PER_SCENE,
@@ -1755,6 +1759,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       missing_product_capture_message: brief?.missing_product_capture_message || null,
       scenes_needing_review: 0,
       vision_audit: emptyAudit,
+      verified_pool: [],
     };
   }
 
@@ -1971,6 +1976,13 @@ async function resolvePlannedSceneMediaOnEdge(params: {
 
   const usedClipKeys = new Set<string>();
   const rejectedVisionClipKeys = new Set<string>();
+  const verifiedPoolCollected: VerifiedVisualShot[] = [...allBrandCaptures];
+  const verifiedPoolKeys = new Set<string>(allBrandCaptures.map((c) => c.clip_key));
+  const pushVerifiedPoolShot = (shot: VerifiedVisualShot) => {
+    if (!shot.url || verifiedPoolKeys.has(shot.clip_key)) return;
+    verifiedPoolKeys.add(shot.clip_key);
+    verifiedPoolCollected.push(shot);
+  };
   const visionAudit: VisionCostAudit = { ...emptyAudit, rejected_samples: [] };
   let scenesNeedingReview = 0;
   let anyMissingCapture = false;
@@ -2110,15 +2122,16 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       continue;
     }
 
-    // 4) Auto Real Pixabay Video Search + OpenAI Vision audit (MAX 3 paid API calls/scene, round-robin across fallback queries, free DB-cached skips, ZERO duplicates, recent-clip cooldown!)
+    // 4) Auto Real Pexels + Pixabay Video Search + OpenAI Vision audit (batches of 2 in parallel, DB-cached skips, ZERO duplicates, recent-clip cooldown!)
     let chosenVideo: LiveStockVideoItem | null = null;
+    let chosenVideoWhatSeen = '';
     let chosenQuery = meta.queries[0] || '';
     let sceneVisionApiCalls = 0;
     // If Vision could not run (quota/HTTP error/timeout) the pick is NOT verified: flag it honestly in Preview.
     let chosenUnverifiedReason: string | null = null;
-    // v5: best quality-clean candidate that is related to the phrase (score 5) when none reaches a clear match (6+).
-    let bestRelatedVideo: { item: LiveStockVideoItem; query: string; clipKey: string; clipUrl: string; score: number } | null = null;
-    let bestRelatedPhoto: { item: LiveStockPhotoItem; query: string; clipKey: string; photoUrl: string; score: number } | null = null;
+    // v6.3: best quality-clean tone-coherent candidate (score === 5) when none reaches a literal/strong match (6+).
+    let bestRelatedVideo: { item: LiveStockVideoItem; query: string; clipKey: string; clipUrl: string; score: number; whatSeen: string } | null = null;
+    let bestRelatedPhoto: { item: LiveStockPhotoItem; query: string; clipKey: string; photoUrl: string; score: number; whatSeen: string } | null = null;
 
     if (hasPixabay || hasPexels) {
       const seenCandidateIds = new Set<string>();
@@ -2188,8 +2201,8 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       }
 
       // Interleave candidates round-robin across queries: q0[0], q1[0], q2[0], ..., q0[1], q1[1], ...
-      // Reserve 1 of the 3 paid Vision calls for real HD photo fallback (with Ken Burns) if video hits fail Vision.
-      const MAX_VIDEO_PAID_CALLS = Math.max(1, MAX_VISION_CANDIDATES_PER_SCENE - 1);
+      // Reserve 1 paid Vision call for real HD photo fallback (with Ken Burns) if video hits fail Vision.
+      const MAX_VIDEO_PAID_CALLS = Math.max(2, MAX_VISION_CANDIDATES_PER_SCENE - 1);
       const interleaved: Array<{ item: LiveStockVideoItem; query: string; clipKey: string; clipUrl: string; isRecent: boolean }> = [];
       const maxDepth = perQueryQueues.reduce((m, arr) => Math.max(m, arr.length), 0);
       for (let d = 0; d < maxDepth; d++) {
@@ -2198,62 +2211,121 @@ async function resolvePlannedSceneMediaOnEdge(params: {
         }
       }
 
-      for (const cand of interleaved) {
+      for (let ci = 0; ci < interleaved.length; ) {
         if (
           sceneVisionApiCalls >= MAX_VIDEO_PAID_CALLS ||
           sceneTotalChecked >= MAX_TOTAL_CANDIDATES_WITH_CACHE
         ) {
           break;
         }
-        if (usedClipKeys.has(cand.clipKey) || (cand.clipUrl && usedClipKeys.has(`url:${cand.clipUrl}`))) continue;
-        sceneTotalChecked += 1;
-        visionAudit.candidates_evaluated += 1;
-
-        if (params.adminClient && cand.item.preview_image_url) {
-          const check = await verifyStockCandidateWithVisionEdge({
-            adminClient: params.adminClient,
-            clipKey: cand.clipKey,
-            imageUrl: cand.item.preview_image_url,
-            sceneContext,
-            talentRegion,
-            visualIndustry,
-            avoidTerms,
-            strictHispanicOnly,
-          });
-          if (check.cacheHit) {
-            visionAudit.cache_hits += 1;
-          } else {
-            sceneVisionApiCalls += 1;
-            if (check.costUsd > 0) visionAudit.api_calls += 1;
-          }
-          visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + check.costUsd).toFixed(6));
-
-          if (!check.verdict.approved) {
-            const relScore = Number(check.verdict.match_score ?? 0);
-            if (check.verdict.quality_ok && relScore >= 4 && (!bestRelatedVideo || relScore > bestRelatedVideo.score)) {
-              bestRelatedVideo = { item: cand.item, query: cand.query, clipKey: cand.clipKey, clipUrl: cand.clipUrl, score: relScore };
-            }
-            rejectedVisionClipKeys.add(cand.clipKey);
-            visionAudit.rejected_count += 1;
-            if (visionAudit.rejected_samples.length < 10) {
-              visionAudit.rejected_samples.push({ clip_key: cand.clipKey, reason_es: check.verdict.reason_es });
-            }
-            continue;
-          }
-          visionAudit.approved_count += 1;
-          chosenUnverifiedReason = check.cacheHit || check.evaluated ? null : check.verdict.reason_es;
+        const batch: typeof interleaved = [];
+        while (ci < interleaved.length && batch.length < 2 && sceneTotalChecked + batch.length < MAX_TOTAL_CANDIDATES_WITH_CACHE) {
+          const cand = interleaved[ci++];
+          if (usedClipKeys.has(cand.clipKey) || (cand.clipUrl && usedClipKeys.has(`url:${cand.clipUrl}`))) continue;
+          batch.push(cand);
         }
+        if (batch.length === 0) break;
 
-        chosenVideo = cand.item;
-        chosenQuery = cand.query;
-        usedClipKeys.add(cand.clipKey);
-        if (cand.clipUrl) usedClipKeys.add(`url:${cand.clipUrl}`);
-        break;
+        const batchResults = await Promise.all(
+          batch.map(async (cand) => {
+            if (params.adminClient && cand.item.preview_image_url) {
+              const check = await verifyStockCandidateWithVisionEdge({
+                adminClient: params.adminClient,
+                clipKey: cand.clipKey,
+                imageUrl: cand.item.preview_image_url,
+                sceneContext,
+                talentRegion,
+                visualIndustry,
+                avoidTerms,
+                strictHispanicOnly,
+              });
+              return { cand, check };
+            }
+            return { cand, check: null };
+          }),
+        );
+
+        for (const { cand, check } of batchResults) {
+          sceneTotalChecked += 1;
+          visionAudit.candidates_evaluated += 1;
+          if (check) {
+            if (check.cacheHit) {
+              visionAudit.cache_hits += 1;
+            } else {
+              sceneVisionApiCalls += 1;
+              if (check.costUsd > 0) visionAudit.api_calls += 1;
+            }
+            visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + check.costUsd).toFixed(6));
+            const seenTxt = String(check.verdict.what_is_seen_es || '').trim();
+
+            if (!check.verdict.approved) {
+              const relScore = Number(check.verdict.match_score ?? 0);
+              if (check.verdict.quality_ok && relScore >= 5) {
+                pushVerifiedPoolShot({
+                  shot_id: cand.clipKey,
+                  clip_key: cand.clipKey,
+                  provider: cand.item.provider,
+                  media_type: 'video',
+                  url: cand.clipUrl,
+                  thumbnail_url: cand.item.preview_image_url,
+                  label: `${cand.item.provider === 'pexels' ? 'Pexels HD' : 'Pixabay HD'} · ${(seenTxt || cand.item.tags).slice(0, 48)}`,
+                  what_is_seen_es: seenTxt || cand.item.tags,
+                  suggested_role: 'general',
+                  is_product_capture: false,
+                  width: cand.item.width,
+                  height: cand.item.height,
+                  duration: cand.item.duration,
+                });
+                if (!bestRelatedVideo || relScore > bestRelatedVideo.score) {
+                  bestRelatedVideo = { item: cand.item, query: cand.query, clipKey: cand.clipKey, clipUrl: cand.clipUrl, score: relScore, whatSeen: seenTxt };
+                }
+              } else {
+                rejectedVisionClipKeys.add(cand.clipKey);
+              }
+              visionAudit.rejected_count += 1;
+              if (visionAudit.rejected_samples.length < 10) {
+                visionAudit.rejected_samples.push({ clip_key: cand.clipKey, reason_es: check.verdict.reason_es });
+              }
+              continue;
+            }
+            visionAudit.approved_count += 1;
+            pushVerifiedPoolShot({
+              shot_id: cand.clipKey,
+              clip_key: cand.clipKey,
+              provider: cand.item.provider,
+              media_type: 'video',
+              url: cand.clipUrl,
+              thumbnail_url: cand.item.preview_image_url,
+              label: `${cand.item.provider === 'pexels' ? 'Pexels HD' : 'Pixabay HD'} · ${(seenTxt || cand.item.tags).slice(0, 48)}`,
+              what_is_seen_es: seenTxt || cand.item.tags,
+              suggested_role: 'general',
+              is_product_capture: false,
+              width: cand.item.width,
+              height: cand.item.height,
+              duration: cand.item.duration,
+            });
+            if (!chosenVideo) {
+              chosenUnverifiedReason = check.cacheHit || check.evaluated ? null : check.verdict.reason_es;
+              chosenVideo = cand.item;
+              chosenVideoWhatSeen = seenTxt;
+              chosenQuery = cand.query;
+              usedClipKeys.add(cand.clipKey);
+              if (cand.clipUrl) usedClipKeys.add(`url:${cand.clipUrl}`);
+            }
+          } else if (!chosenVideo) {
+            chosenVideo = cand.item;
+            chosenQuery = cand.query;
+            usedClipKeys.add(cand.clipKey);
+            if (cand.clipUrl) usedClipKeys.add(`url:${cand.clipUrl}`);
+          }
+        }
+        if (chosenVideo) break;
       }
     }
 
     if (!chosenVideo && bestRelatedVideo && !usedClipKeys.has(bestRelatedVideo.clipKey)) {
       chosenVideo = bestRelatedVideo.item;
+      chosenVideoWhatSeen = bestRelatedVideo.whatSeen;
       chosenUnverifiedReason = null;
       chosenQuery = bestRelatedVideo.query;
       usedClipKeys.add(bestRelatedVideo.clipKey);
@@ -2267,14 +2339,20 @@ async function resolvePlannedSceneMediaOnEdge(params: {
         .filter(Boolean)
         .slice(0, 3)
         .join(', ');
+      const providerBadge = chosenVideo.provider === 'pexels' ? 'Pexels HD' : 'Pixabay HD';
+      const displayDesc = chosenVideoWhatSeen || shortTags;
       const planned: PlannedSceneMedia = {
         url: chosenVideo.video_url || chosenVideo.large_video_url,
         preview_thumbnail_url: chosenVideo.preview_image_url || null,
         source: chosenVideo.provider === 'pexels' ? 'pexels_live_video' : 'pixabay_live_video',
         media_type: 'video',
-        label: chosenUnverifiedReason ? `SIN VERIFICAR (${chosenUnverifiedReason}) · ${shortTags}` : shortTags ? `Clip real verificado · ${shortTags}` : `${chosenVideo.provider === 'pexels' ? 'Pexels' : 'Pixabay'} #${chosenVideo.id}`,
+        label: chosenUnverifiedReason
+          ? `SIN VERIFICAR (${chosenUnverifiedReason}) · ${shortTags}`
+          : displayDesc
+            ? `${providerBadge} · ${displayDesc.slice(0, 56)}`
+            : `${providerBadge} #${chosenVideo.id}`,
         search_query: chosenQuery,
-        candidate_tags: chosenVideo.tags,
+        candidate_tags: chosenVideoWhatSeen || chosenVideo.tags,
         action_match_verified: !chosenUnverifiedReason,
         needs_review: Boolean(chosenUnverifiedReason),
         review_reason: chosenUnverifiedReason ? `Sin verificación visual: ${chosenUnverifiedReason}` : null,
@@ -2285,8 +2363,9 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       continue;
     }
 
-    // 5) Secondary Auto Real check: real Pexels + Pixabay PHOTO (strictly unique, round-robin across queries, within total cap of 3 paid calls/scene)
+    // 5) Secondary Auto Real check: real Pexels + Pixabay PHOTO (strictly unique, round-robin across queries)
     let chosenPhoto: LiveStockPhotoItem | null = null;
+    let chosenPhotoWhatSeen = '';
     if ((hasPixabay || hasPexels) && sceneVisionApiCalls < MAX_VISION_CANDIDATES_PER_SCENE) {
       const seenPhotoKeys = new Set<string>();
       const photoQueues: Array<Array<{ item: LiveStockPhotoItem; query: string; clipKey: string; photoUrl: string; isRecent: boolean }>> = [];
@@ -2377,12 +2456,30 @@ async function resolvePlannedSceneMediaOnEdge(params: {
           }
           visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + check.costUsd).toFixed(6));
 
+          const seenPhotoTxt = String(check.verdict.what_is_seen_es || '').trim();
           if (!check.verdict.approved) {
             const relScore = Number(check.verdict.match_score ?? 0);
-            if (check.verdict.quality_ok && relScore >= 4 && (!bestRelatedPhoto || relScore > bestRelatedPhoto.score)) {
-              bestRelatedPhoto = { item: cand.item, query: cand.query, clipKey: cand.clipKey, photoUrl: cand.photoUrl, score: relScore };
+            if (check.verdict.quality_ok && relScore >= 5) {
+              pushVerifiedPoolShot({
+                shot_id: cand.clipKey,
+                clip_key: cand.clipKey,
+                provider: cand.item.provider,
+                media_type: 'image',
+                url: cand.photoUrl,
+                thumbnail_url: cand.item.preview_url || cand.photoUrl,
+                label: `${cand.item.provider === 'pexels' ? 'Foto Pexels' : 'Foto Pixabay'} · ${(seenPhotoTxt || cand.item.tags).slice(0, 48)}`,
+                what_is_seen_es: seenPhotoTxt || cand.item.tags,
+                suggested_role: 'general',
+                is_product_capture: false,
+                width: cand.item.width,
+                height: cand.item.height,
+              });
+              if (!bestRelatedPhoto || relScore > bestRelatedPhoto.score) {
+                bestRelatedPhoto = { item: cand.item, query: cand.query, clipKey: cand.clipKey, photoUrl: cand.photoUrl, score: relScore, whatSeen: seenPhotoTxt };
+              }
+            } else {
+              rejectedVisionClipKeys.add(cand.clipKey);
             }
-            rejectedVisionClipKeys.add(cand.clipKey);
             visionAudit.rejected_count += 1;
             if (visionAudit.rejected_samples.length < 10) {
               visionAudit.rejected_samples.push({ clip_key: cand.clipKey, reason_es: check.verdict.reason_es });
@@ -2390,6 +2487,21 @@ async function resolvePlannedSceneMediaOnEdge(params: {
             continue;
           }
           visionAudit.approved_count += 1;
+          chosenPhotoWhatSeen = seenPhotoTxt;
+          pushVerifiedPoolShot({
+            shot_id: cand.clipKey,
+            clip_key: cand.clipKey,
+            provider: cand.item.provider,
+            media_type: 'image',
+            url: cand.photoUrl,
+            thumbnail_url: cand.item.preview_url || cand.photoUrl,
+            label: `${cand.item.provider === 'pexels' ? 'Foto Pexels' : 'Foto Pixabay'} · ${(seenPhotoTxt || cand.item.tags).slice(0, 48)}`,
+            what_is_seen_es: seenPhotoTxt || cand.item.tags,
+            suggested_role: 'general',
+            is_product_capture: false,
+            width: cand.item.width,
+            height: cand.item.height,
+          });
           chosenUnverifiedReason = check.cacheHit || check.evaluated ? null : check.verdict.reason_es;
         }
 
@@ -2403,6 +2515,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
 
     if (!chosenPhoto && bestRelatedPhoto && !usedClipKeys.has(bestRelatedPhoto.clipKey)) {
       chosenPhoto = bestRelatedPhoto.item;
+      chosenPhotoWhatSeen = bestRelatedPhoto.whatSeen;
       chosenUnverifiedReason = null;
       chosenQuery = bestRelatedPhoto.query;
       usedClipKeys.add(bestRelatedPhoto.clipKey);
@@ -2416,14 +2529,20 @@ async function resolvePlannedSceneMediaOnEdge(params: {
         .filter(Boolean)
         .slice(0, 3)
         .join(', ');
+      const photoBadge = chosenPhoto.provider === 'pexels' ? 'Foto Pexels' : 'Foto Pixabay';
+      const photoDesc = chosenPhotoWhatSeen || shortTags;
       const planned: PlannedSceneMedia = {
         url: chosenPhoto.large_url || chosenPhoto.preview_url,
         preview_thumbnail_url: chosenPhoto.preview_url || chosenPhoto.large_url,
         source: chosenPhoto.provider === 'pexels' ? 'pexels_live_photo' : 'pixabay_live_photo',
         media_type: 'image',
-        label: chosenUnverifiedReason ? `SIN VERIFICAR (${chosenUnverifiedReason}) · ${shortTags}` : shortTags ? `Foto real verificada · ${shortTags}` : `${chosenPhoto.provider === 'pexels' ? 'Pexels' : 'Pixabay'} Foto #${chosenPhoto.id}`,
+        label: chosenUnverifiedReason
+          ? `SIN VERIFICAR (${chosenUnverifiedReason}) · ${shortTags}`
+          : photoDesc
+            ? `${photoBadge} · ${photoDesc.slice(0, 56)}`
+            : `${photoBadge} #${chosenPhoto.id}`,
         search_query: chosenQuery,
-        candidate_tags: chosenPhoto.tags,
+        candidate_tags: chosenPhotoWhatSeen || chosenPhoto.tags,
         action_match_verified: !chosenUnverifiedReason,
         needs_review: Boolean(chosenUnverifiedReason),
         review_reason: chosenUnverifiedReason ? `Sin verificación visual: ${chosenUnverifiedReason}` : null,
@@ -2490,6 +2609,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
     missing_product_capture_message: missingMessage,
     scenes_needing_review: scenesNeedingReview,
     vision_audit: visionAudit,
+    verified_pool: verifiedPoolCollected,
   };
 }
 
@@ -3037,7 +3157,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
                       { index: 7, narration: 'Cierre memorable con marca y llamado a la acción del brief (10 a 14 palabras)', subject: 'Protagonista o equipo sonriendo', action: 'Cierre humano cercano y profesional', visual_cue: 'Cierre limpio con equipo sonriendo y botón CTA', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for warm closing people' },
                     ]
                   : [
-                      { index: 1, narration: 'Abre con la situación o pregunta EXACTA del brief en los primeros 3 segundos (6 a 12 palabras)', subject: 'Protagonista exacto del brief', action: 'Acción real de apertura pedida en el brief', visual_cue: 'Acción real de apertura pedida por el brief', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for scene 1 action' },
+                      { index: 1, narration: 'Abre con la situación o pregunta EXACTA del brief en los primeros 3 segundos (6 a 12 palabras)', subject: 'Protagonista exacto del brief', action: 'Acción real de apertura pedida en el brief', visual_cue: 'Acción real de apertura pedida por el brief', media_requirement: 'real_footage', video_search_query: '2-3 simple concrete English words showing THIS exact scene action with a real person (e.g. "man writing notebook", "dentist smiling patient", "chef cooking kitchen"); NEVER ethnicity words or abstract buzzwords' },
                       { index: 2, narration: 'Consecuencia concreta que frena al cliente hoy (7 a 12 palabras)', subject: 'Protagonista enfrentando el problema', action: 'Acción real que muestra el problema cotidiano', visual_cue: 'Acción real que muestra el problema cotidiano', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for scene 2 action' },
                       { index: 3, narration: 'Cómo la marca lo resuelve en pantalla paso a paso (8 a 13 palabras)', subject: 'Usuario o interfaz real del producto', action: 'Demostración concreta de la solución', visual_cue: 'Demostración real de la solución en acción', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for scene 3 action' },
                       { index: 4, narration: 'Resultado ordenado y tranquilidad para el equipo o negocio (7 a 12 palabras)', subject: 'Equipo o cliente satisfechos', action: 'Equipo o cliente disfrutando el resultado', visual_cue: 'Equipo o cliente viendo la solución en marcha', media_requirement: 'real_footage', video_search_query: '3-4 concrete English words for scene 4 action' },
@@ -5355,19 +5475,11 @@ Deno.serve(async (req) => {
       : [];
 
     try {
-      // Bloque 3 — SHOTS FIRST (Pexels + Pixabay + OpenAI Vision + Brand Kit real captures BEFORE writing the script!)
-      const harvested = await harvestVerifiedVisualPoolEdge({
-        adminClient,
-        companyId: targetCompanyId,
-        brandKit,
-        topic,
-        objective,
-        extraNotes,
-        durationSeconds: requestedDuration,
-        talentRegion: requestedTalentRegion,
-        sceneMediaOverrides,
-      });
-
+      // v6.3 BRIEF-FIRST PER-SCENE ARCHITECTURE (Global Multi-Industry):
+      // 1) Read the user's exact Topic, Objective & Creative Direction FIRST so every scene's narration,
+      //    visual action and concrete English stock query faithfully follow what the user asked for.
+      // 2) Resolve EACH scene individually against THAT scene's exact phrase & action via Pexels + Pixabay + OpenAI Vision
+      //    (never blindly slamming generic pool shots onto mismatched scenes or stamping 100/100 on mismatches!).
       const { brief: rawBrief } = await generateAiBriefAndOptionalPhoto({
         adminClient,
         companyId: targetCompanyId,
@@ -5383,88 +5495,7 @@ Deno.serve(async (req) => {
         metaSignals: '',
         durationSeconds: requestedDuration,
         talentRegion: requestedTalentRegion,
-        preselectedShots: harvested.assigned,
       });
-
-      // Lock the pre-verified Shots-First media directly onto every matching scene BEFORE coherence/media resolution!
-      // Also backfill any unassigned scene from harvested.alternatives (plus leftover assigned slots if LLM emitted fewer scenes)
-      // with strictly UNIQUE URLs so ZERO scenes stay empty and ZERO verified Hispanic shots go unused!
-      const assignedByIdx = new Map(harvested.assigned.map((a) => [a.scene_index, a.shot]));
-      const usedAssignedUrls = new Set<string>();
-      const usedAssignedKeys = new Set<string>();
-      let productScreenFromShots: string | null = null;
-      if (Array.isArray(rawBrief?.reel_script?.scenes)) {
-        const sceneNumsInBrief = new Set(
-          rawBrief.reel_script.scenes.map((sc: any, arrIdx: number) => Number(sc?.index) || arrIdx + 1),
-        );
-        const spareShots: VerifiedVisualShot[] = [
-          ...harvested.assigned.filter((a) => !sceneNumsInBrief.has(a.scene_index)).map((a) => a.shot),
-          ...harvested.alternatives,
-        ];
-        // First pass: register direct index matches
-        const resolvedPerScene: Array<VerifiedVisualShot | null> = rawBrief.reel_script.scenes.map((sc: any, arrIdx: number) => {
-          const sNum = Number(sc?.index) || arrIdx + 1;
-          const direct = assignedByIdx.get(sNum);
-          if (direct && !usedAssignedUrls.has(direct.url) && !usedAssignedKeys.has(direct.clip_key)) {
-            usedAssignedUrls.add(direct.url);
-            usedAssignedKeys.add(direct.clip_key);
-            return direct;
-          }
-          return null;
-        });
-        // Second pass: backfill any missing scene from unused verified pool (prefer people clips on non-demo slots, unique captures otherwise)
-        for (let i = 0; i < resolvedPerScene.length; i++) {
-          if (resolvedPerScene[i]) continue;
-          const nextPeople = spareShots.find(
-            (sh) => !sh.is_product_capture && !usedAssignedUrls.has(sh.url) && !usedAssignedKeys.has(sh.clip_key),
-          );
-          const nextAny =
-            nextPeople ||
-            spareShots.find((sh) => !usedAssignedUrls.has(sh.url) && !usedAssignedKeys.has(sh.clip_key));
-          if (nextAny) {
-            usedAssignedUrls.add(nextAny.url);
-            usedAssignedKeys.add(nextAny.clip_key);
-            resolvedPerScene[i] = nextAny;
-          }
-        }
-        rawBrief.reel_script.scenes = rawBrief.reel_script.scenes.map((sc: any, arrIdx: number) => {
-          const shot = resolvedPerScene[arrIdx];
-          if (!shot) return sc;
-          if (shot.is_product_capture && !productScreenFromShots) productScreenFromShots = shot.url;
-          const sourceTag: PlannedSceneMedia['source'] =
-            shot.provider === 'brand_capture' || shot.provider === 'brand_media'
-              ? 'user_assigned_media'
-              : shot.provider === 'pexels'
-                ? shot.media_type === 'video'
-                  ? 'pexels_live_video'
-                  : 'pexels_live_photo'
-                : shot.media_type === 'video'
-                  ? 'pixabay_live_video'
-                  : 'pixabay_live_photo';
-          return {
-            ...sc,
-            media_requirement: shot.is_product_capture ? 'real_screen_capture' : 'real_footage',
-            visual_cue: sc.visual_cue || shot.what_is_seen_es,
-            planned_media: {
-              url: shot.url,
-              preview_thumbnail_url: shot.thumbnail_url || shot.url,
-              source: sourceTag,
-              media_type: shot.media_type,
-              label: shot.label,
-              search_query: `(shots_first:${shot.provider})`,
-              candidate_tags: shot.what_is_seen_es,
-              action_match_verified: true,
-              needs_review: false,
-              review_reason: null,
-              locked_by_preview: true,
-              clip_key: shot.clip_key,
-            },
-          };
-        });
-      }
-      if (productScreenFromShots && rawBrief.workflow_demo) {
-        rawBrief.workflow_demo = { ...rawBrief.workflow_demo, real_screen_url: productScreenFromShots };
-      }
 
       const coherentRaw = enforceBriefCoherenceOnReel({
         brief: {
@@ -5503,20 +5534,9 @@ Deno.serve(async (req) => {
         sceneMediaOverrides,
       });
 
-      // Merge Shots-First Vision audit + any fallback scene audit so real Vision cost & cache hits are 100% accurate
-      const mergedVisionAudit: VisionCostAudit = {
-        max_candidates_per_scene: MAX_VISION_CANDIDATES_PER_SCENE,
-        candidates_evaluated: harvested.visionAudit.candidates_evaluated + resolved.vision_audit.candidates_evaluated,
-        cache_hits: harvested.visionAudit.cache_hits + resolved.vision_audit.cache_hits,
-        api_calls: harvested.visionAudit.api_calls + resolved.vision_audit.api_calls,
-        approved_count: harvested.visionAudit.approved_count + resolved.vision_audit.approved_count,
-        rejected_count: harvested.visionAudit.rejected_count + resolved.vision_audit.rejected_count,
-        estimated_cost_usd: Number(
-          (harvested.visionAudit.estimated_cost_usd + resolved.vision_audit.estimated_cost_usd).toFixed(6),
-        ),
-        rejected_samples: [...harvested.visionAudit.rejected_samples, ...resolved.vision_audit.rejected_samples].slice(0, 10),
-      };
-      resolved.brief.vision_audit = mergedVisionAudit;
+      const providersUsed: string[] = [];
+      if ((Deno.env.get('PEXELS_API_KEY') || '').trim()) providersUsed.push('pexels');
+      if ((Deno.env.get('PIXABAY_API_KEY') || '').trim()) providersUsed.push('pixabay');
 
       const workerUrlPrecheck = Deno.env.get('CREATIVE_RENDER_WORKER_URL') || '';
       const effectiveCredits = resolveEffectiveJobCredits('reel_9_16', {
@@ -5532,7 +5552,7 @@ Deno.serve(async (req) => {
         missingProductCapture: resolved.missing_product_capture,
         missingProductCaptureMessage: resolved.missing_product_capture_message,
         scenesNeedingReview: resolved.scenes_needing_review,
-        visionAudit: mergedVisionAudit,
+        visionAudit: resolved.vision_audit,
       });
 
       return json({
@@ -5541,9 +5561,9 @@ Deno.serve(async (req) => {
           brief: resolved.brief,
           qa,
           preview_qa: previewQa,
-          vision_audit: mergedVisionAudit,
-          verified_pool: harvested.allPool,
-          providers_used: harvested.providersUsed,
+          vision_audit: resolved.vision_audit,
+          verified_pool: resolved.verified_pool,
+          providers_used: providersUsed,
           missing_product_capture: resolved.missing_product_capture,
           missing_product_capture_message: resolved.missing_product_capture_message,
           scenes_needing_review: resolved.scenes_needing_review,
@@ -5815,20 +5835,8 @@ Deno.serve(async (req) => {
       if (hasApprovedPlan) {
         rawBrief = body.planned_brief;
       } else {
-        const directHarvest =
-          format === 'reel_9_16'
-            ? await harvestVerifiedVisualPoolEdge({
-                adminClient,
-                companyId: targetCompanyId,
-                brandKit,
-                topic,
-                objective,
-                extraNotes,
-                durationSeconds: requestedDuration,
-                talentRegion: requestedTalentRegion,
-                sceneMediaOverrides,
-              })
-            : null;
+        // v6.3 BRIEF-FIRST PER-SCENE ARCHITECTURE: read the user's exact brief FIRST, then let
+        // resolvePlannedSceneMediaOnEdge match every scene against its own phrase/action via Pexels + Pixabay + Vision!
         const genRes = await generateAiBriefAndOptionalPhoto({
           adminClient,
           companyId: targetCompanyId,
@@ -5844,78 +5852,8 @@ Deno.serve(async (req) => {
           metaSignals,
           durationSeconds: requestedDuration,
           talentRegion: requestedTalentRegion,
-          ...(directHarvest ? { preselectedShots: directHarvest.assigned } : {}),
         });
         rawBrief = genRes.brief;
-        if (directHarvest && Array.isArray(rawBrief?.reel_script?.scenes)) {
-          const assignedMap = new Map(directHarvest.assigned.map((a) => [a.scene_index, a.shot]));
-          const usedUrlsD = new Set<string>();
-          const usedKeysD = new Set<string>();
-          const sceneNumsD = new Set(
-            rawBrief.reel_script.scenes.map((sc: any, arrIdx: number) => Number(sc?.index) || arrIdx + 1),
-          );
-          const spareD: VerifiedVisualShot[] = [
-            ...directHarvest.assigned.filter((a) => !sceneNumsD.has(a.scene_index)).map((a) => a.shot),
-            ...directHarvest.alternatives,
-          ];
-          const pickedD: Array<VerifiedVisualShot | null> = rawBrief.reel_script.scenes.map((sc: any, arrIdx: number) => {
-            const sNum = Number(sc?.index) || arrIdx + 1;
-            const d = assignedMap.get(sNum);
-            if (d && !usedUrlsD.has(d.url) && !usedKeysD.has(d.clip_key)) {
-              usedUrlsD.add(d.url);
-              usedKeysD.add(d.clip_key);
-              return d;
-            }
-            return null;
-          });
-          for (let i = 0; i < pickedD.length; i++) {
-            if (pickedD[i]) continue;
-            const nextP = spareD.find((sh) => !sh.is_product_capture && !usedUrlsD.has(sh.url) && !usedKeysD.has(sh.clip_key));
-            const nextA = nextP || spareD.find((sh) => !usedUrlsD.has(sh.url) && !usedKeysD.has(sh.clip_key));
-            if (nextA) {
-              usedUrlsD.add(nextA.url);
-              usedKeysD.add(nextA.clip_key);
-              pickedD[i] = nextA;
-            }
-          }
-          let capUrl: string | null = null;
-          rawBrief.reel_script.scenes = rawBrief.reel_script.scenes.map((sc: any, arrIdx: number) => {
-            const shot = pickedD[arrIdx];
-            if (!shot) return sc;
-            if (shot.is_product_capture && !capUrl) capUrl = shot.url;
-            return {
-              ...sc,
-              media_requirement: shot.is_product_capture ? 'real_screen_capture' : 'real_footage',
-              planned_media: {
-                url: shot.url,
-                preview_thumbnail_url: shot.thumbnail_url || shot.url,
-                source:
-                  shot.provider === 'brand_capture' || shot.provider === 'brand_media'
-                    ? 'user_assigned_media'
-                    : shot.provider === 'pexels'
-                      ? shot.media_type === 'video'
-                        ? 'pexels_live_video'
-                        : 'pexels_live_photo'
-                      : shot.media_type === 'video'
-                        ? 'pixabay_live_video'
-                        : 'pixabay_live_photo',
-                media_type: shot.media_type,
-                label: shot.label,
-                search_query: `(shots_first:${shot.provider})`,
-                candidate_tags: shot.what_is_seen_es,
-                action_match_verified: true,
-                needs_review: false,
-                review_reason: null,
-                locked_by_preview: true,
-                clip_key: shot.clip_key,
-              },
-            };
-          });
-          if (capUrl && rawBrief.workflow_demo) {
-            rawBrief.workflow_demo = { ...rawBrief.workflow_demo, real_screen_url: capUrl };
-          }
-          rawBrief.vision_audit = directHarvest.visionAudit;
-        }
         llmTokens = genRes.llmTokens;
         estUsd = genRes.estUsd;
         aiPowered = genRes.aiPowered;

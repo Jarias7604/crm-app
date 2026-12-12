@@ -4398,3 +4398,71 @@ test('63. Global Multi-Industry SaaS Root-Cause Suite (8+ industries: software v
   assert.equal(serverSrc.includes('allScenesPreviewLocked?: boolean'), true, 'Post-Render QA must accept allScenesPreviewLocked single-source-of-truth contract');
   assert.equal(serverSrc.includes('const previewApprovedBypass = Boolean(params.allScenesPreviewLocked)'), true, 'Preview-locked scenes must not be contradicted by subjective single-frame phrase-match blocks');
 });
+
+test('64. v6.3 Brief-First per-scene Vision alignment, anti-bedroom/forest filter & zero false-fake capture QA', async () => {
+  const { evaluatePixabayMediaRelevance, buildSceneFallbackQueriesFromScene } = await helpersPromise;
+  const edgeSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  const serverSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+
+  // 1) Bedroom/sleepwear/candlelight and forest/picnic clips MUST be rejected on commercial/church queries
+  const bedroomClip = evaluatePixabayMediaRelevance({
+    tags: 'woman, smartphone, bed, bedroom, candle, sleepwear, blanket, pillow, lying',
+    query: 'worried young woman using phone',
+    industry: 'church',
+  });
+  assert.equal(bedroomClip.accepted, false, 'Bedroom/sleepwear/candlelight clips must be rejected for commercial/church scenes');
+
+  const forestPicnicClip = evaluatePixabayMediaRelevance({
+    tags: 'family, forest, woods, picnic, children, playing, grass, nature',
+    query: 'person writing notebook pen',
+    industry: 'church',
+  });
+  assert.equal(forestPicnicClip.accepted, false, 'Forest/picnic clips must be rejected for writing/office/church scenes');
+
+  // Still ALLOWED when the business is actually a hotel or tourism brand!
+  const hotelRoomClip = evaluatePixabayMediaRelevance({
+    tags: 'woman, hotel, bedroom, smiling, relaxing, modern, suite',
+    query: 'hotel guest smiling bedroom',
+    industry: 'hotel',
+  });
+  assert.equal(hotelRoomClip.accepted, true, `Hotel clips MUST remain allowed (${hotelRoomClip.rejectReason})`);
+
+  // 2) Action-driven non-liturgical queries (writing notebook / scanning phone) MUST work even on church briefs
+  const writingClip = evaluatePixabayMediaRelevance({
+    tags: 'man, writing, notebook, pen, paper, table, thinking, person',
+    query: 'man writing notebook pen',
+    industry: 'church',
+  });
+  assert.equal(writingClip.accepted, true, `Writing-on-paper action clip must pass church filter (${writingClip.rejectReason})`);
+
+  // 3) Per-scene fallback queries MUST produce concrete action queries without ethnicity starvation prefixes
+  const paperQueries = buildSceneFallbackQueriesFromScene({
+    primaryQuery: 'leader writing paper notes',
+    industry: 'church',
+    actionIntent: 'general_people',
+    subject: 'Líder de iglesia',
+    action: 'Anotando datos de visitantes en papel',
+    narration: '¿Está perdiendo el rastro de los visitantes nuevos?',
+    strictHispanicOnly: true,
+  });
+  assert.equal(
+    paperQueries.some((q) => /writing.*notebook|clipboard/i.test(q)),
+    true,
+    `Action fallback must include writing notebook/clipboard query: ${JSON.stringify(paperQueries)}`,
+  );
+  assert.equal(
+    paperQueries.slice(0, 4).some((q) => /\b(hispanic|latino)\b/i.test(q)),
+    false,
+    `Top per-scene queries must NOT starve Pixabay with ethnicity prefixes: ${JSON.stringify(paperQueries.slice(0, 4))}`,
+  );
+
+  // 4) Edge Function uses Brief-First per-scene Vision resolution (with headless/distant/emotion framing guard)
+  assert.equal(edgeSrc.includes('v6.3 BRIEF-FIRST PER-SCENE ARCHITECTURE'), true, 'plan_reel_preview & generate must use Brief-First per-scene resolution');
+  assert.equal(edgeSrc.includes('CABEZA/ROSTRO ESTÁ CORTADO'), true, 'Vision prompt must explicitly reject headless/face-cropped shots');
+  assert.equal(edgeSrc.includes('Contradicción emocional grave'), true, 'Vision prompt must reject emotional contradictions (happy picnic on stress scene)');
+
+  // 5) Worker Post-Render QA forbids false "captura genérica falsa" when hasRealScreen=true and respects preview-locked talent
+  assert.equal(serverSrc.includes('OFF_TOPIC_SLEEP_OUTDOOR_TAGS_RX'), true, 'Worker Pixabay filter must block bedroom/forest clips on commercial retries');
+  assert.equal(serverSrc.includes('PROHIBIDO reportar "captura genérica falsa"'), true, 'Contact-sheet QA must never falsely flag authentic client captures as fake');
+  assert.equal(serverSrc.includes('TALENTO APROBADO EN VISTA PREVIA'), true, 'Contact-sheet QA must not reject preview-locked clips over tiny-thumbnail ethnicity guesses');
+});
