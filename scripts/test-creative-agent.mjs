@@ -4481,4 +4481,7 @@ test('64. v6.3 Brief-First per-scene Vision alignment, anti-bedroom/forest filte
   assert.equal(serverSrc.includes('TALENTO APROBADO EN VISTA PREVIA'), true, 'Contact-sheet QA must not reject preview-locked clips over tiny-thumbnail ethnicity guesses');
   assert.equal(serverSrc.includes('hasOverrideForSceneNum(sNum, qaNarrationScenes.length)'), true, 'Preview-locked detection must count manual user scene_media_overrides');
   assert.equal(serverSrc.includes('GOLDEN VISTA PREVIA -> MP4 CONTRACT'), true, 'Retry logic must NEVER silently wipe user-approved Vista Previa clips and substitute Mixkit');
+  assert.equal(serverSrc.includes('isTenantOwnedOrBrandAssetKey'), true, 'Brand Kit captures and user uploads must NEVER be blocked as reused stock across Reels');
+  assert.equal(serverSrc.includes('plannedUrlStr.slice(0, 140)'), false, 'Full asset URL must be preserved so distinct Brand Kit captures never collide on 140-char prefix');
+  assert.equal(edgeSrc.includes('NEVER treat a tenant\'s own Brand Kit captures'), true, 'Edge recent-clips loader must skip tenant Brand Kit captures');
 });

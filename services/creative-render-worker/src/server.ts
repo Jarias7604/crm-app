@@ -2092,7 +2092,7 @@ export async function resolveMovingVideoClips(params: {
             usedPixIds.add(pixIdM[1]);
             usedClipKeys.push(`pixabay_video:${pixIdM[1]}`);
           } else {
-            usedClipKeys.push(`url:${plannedUrlStr.slice(0, 140)}`);
+            usedClipKeys.push(`url:${plannedUrlStr}`);
           }
           if (!firstClipLocalPath) firstClipLocalPath = norm.absPath;
           sceneMedia.push({ kind: 'video', src: norm.localUrl , scene_index: i });
@@ -2131,7 +2131,7 @@ export async function resolveMovingVideoClips(params: {
           } else if (pixPhotoM?.[1]) {
             usedClipKeys.push(`pixabay_photo:${pixPhotoM[1]}`);
           } else {
-            usedClipKeys.push(`url:${plannedUrlStr.slice(0, 140)}`);
+            usedClipKeys.push(`url:${plannedUrlStr}`);
           }
           if (i === 0 && !coverOverrideDataUrl) coverOverrideDataUrl = photoData;
           sceneMedia.push({ kind: 'photo', src: photoData , scene_index: i });
@@ -3792,7 +3792,10 @@ export async function runPostRenderQaGate(params: {
     }
   }
 
-  // Deterministic Strict Check 3: Zero duplicate clips within reel AND zero clips reused from account history
+  // Deterministic Strict Check 3: Zero duplicate clips within reel AND zero stock clips reused from account history
+  // (Tenant-owned Brand Kit captures & user uploads are MEANT to be reused across Reels; never block them as reused stock!)
+  const isTenantOwnedOrBrandAssetKey = (ck: string): boolean =>
+    /brand_capture:|brand_media:|\/creative-agent\/brand|\/creative-agent\/uploads|\/brand-kits\/|\/images\/marketing\//i.test(ck);
   const usedList = (params.usedClipKeys || []).map((k) => String(k || '').trim()).filter(Boolean);
   const recentSet = new Set((params.recentAccountClipKeys || []).map((k) => String(k || '').trim()).filter(Boolean));
   const seenInReel = new Set<string>();
@@ -3801,7 +3804,9 @@ export async function runPostRenderQaGate(params: {
   for (const ck of usedList) {
     if (seenInReel.has(ck)) dupInReel.push(ck);
     seenInReel.add(ck);
-    if (recentSet.has(ck)) reusedFromAccount.push(ck);
+    if (!isTenantOwnedOrBrandAssetKey(ck) && !params.allScenesPreviewLocked && recentSet.has(ck)) {
+      reusedFromAccount.push(ck);
+    }
   }
   const clipsUniqueOk = dupInReel.length === 0 && reusedFromAccount.length === 0;
   checks.push({

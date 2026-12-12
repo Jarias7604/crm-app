@@ -169,6 +169,10 @@ async function loadBrandRecentClipKeysEdge(
     for (const r of data || []) {
       const k = String((r as any)?.clip_key || '').trim();
       if (!k) continue;
+      // NEVER treat a tenant's own Brand Kit captures / uploaded brand assets as "reused stock" across Reels!
+      if (/brand_capture:|brand_media:|\/creative-agent\/brand|\/creative-agent\/uploads|\/brand-kits\/|\/images\/marketing\//i.test(k)) {
+        continue;
+      }
       out.add(k);
       const mVid = k.match(/\/(\d+)(?:-\d+)?_(?:tiny|small|medium|large)\.mp4/i);
       if (mVid?.[1]) out.add(`pixabay_video:${mVid[1]}`);
