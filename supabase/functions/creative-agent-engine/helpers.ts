@@ -4994,6 +4994,9 @@ const OFF_TOPIC_SLEEP_OUTDOOR_TAGS_RX =
 const OFF_TOPIC_CORPORATE_FOR_CHURCH_RX =
   /\b(corporate|startup|marketing|skyscraper|stock[\s-]?market|boardroom|forex|crypto|office[\s-]?building|office|conference|congress|seminar|convention|lanyard|name[\s-]?badge|networking|presentation|podcast|microphone|radio|payroll|business|businessman|businesswoman|businessperson|suit|necktie|tie|cubicle|briefcase|accounting|finance|employee|coworker|workplace|executive|tired|exhausted|overtime|interview|job|sport|sports|fitness|workout|exercise|running|runner|jogging|marathon|race|athlete|gymnastics|stretching|sportswear|yoga|cycling|swimming|fountain|tourism|tourist|landmark|monument|statue|castle|drone|aerial|skyline|cityscape)\b/i;
 
+const OFF_TOPIC_HARD_CHURCH_JUNK_RX =
+  /\b(skyscraper|stock[\s-]?market|boardroom|forex|crypto|conference|congress|seminar|convention|lanyard|name[\s-]?badge|podcast|microphone|radio|payroll|sport|sports|fitness|workout|exercise|running|runner|jogging|marathon|race|athlete|gymnastics|stretching|sportswear|yoga|cycling|swimming|fountain|tourism|tourist|landmark|monument|statue|castle|drone|aerial|skyline|cityscape)\b/i;
+
 const OFF_TOPIC_STREET_FOR_CHURCH_PHONE_RX =
   /\b(city[\s-]?street|traffic|sidewalk|pedestrian|sunglasses|man[\s-]?bun|shopping|beach|driving|nightclub|party|bar|alcohol)\b/i;
 
@@ -5087,14 +5090,22 @@ export function evaluatePixabayMediaRelevance(params: {
 
   // Strict church-only scene-fit gate (never applied to business/accounting)
   if (ind === 'church') {
-    if (OFF_TOPIC_CORPORATE_FOR_CHURCH_RX.test(tagsNorm)) {
+    const isExplicitDeskOrActionQuery =
+      /\b(writing|notebook|clipboard|notes|pen|paper|desk|stressed|worried|frustrated|thoughtful|qr|scan|report|reports|dashboard|laptop|computer|tablet|working)\b/.test(queryNorm) &&
+      !/\b(church|volunteer|volunteers|worship|chapel|bible|pray|prayer|sermon)\b/.test(queryNorm);
+    const avoidsOfficeExplicitly = (params.avoidTerms || []).some((t) => /\b(oficina|office)\b/i.test(String(t || '')));
+    if (isExplicitDeskOrActionQuery && !avoidsOfficeExplicitly) {
+      if (OFF_TOPIC_HARD_CHURCH_JUNK_RX.test(tagsNorm)) {
+        return { accepted: false, score: 0, rejectReason: `off_topic_corporate_for_church (${tagsRaw.slice(0, 60)})` };
+      }
+    } else if (OFF_TOPIC_CORPORATE_FOR_CHURCH_RX.test(tagsNorm)) {
       return { accepted: false, score: 0, rejectReason: `off_topic_corporate_for_church (${tagsRaw.slice(0, 60)})` };
     }
     const isPhoneScene =
-      /\b(phone|smartphone|mobile|cellphone|pastor)\b/.test(queryNorm) &&
-      !/\b(volunteer|volunteers|team|meeting|community|family|worship|sunday|service)\b/.test(queryNorm);
+      /\b(phone|smartphone|mobile|cellphone)\b/.test(queryNorm) &&
+      !/\b(laptop|computer|writing|notebook|paper|volunteer|volunteers|team|meeting|community|family|worship|sunday|service)\b/.test(queryNorm);
     const isExplicitPeopleOrLaptopQuery =
-      /\b(writing|notebook|clipboard|notes|pen|paper|stressed|worried|thoughtful|qr|scan|greeting|friends|family|laptop|tablet|computer|smiling|talking|welcome|friendly|team|people|person|man|woman)\b/.test(queryNorm) &&
+      /\b(writing|notebook|clipboard|notes|pen|paper|desk|stressed|worried|frustrated|thoughtful|qr|scan|report|reports|dashboard|greeting|friends|family|laptop|tablet|computer|smiling|talking|welcome|friendly|team|people|person|man|woman|working)\b/.test(queryNorm) &&
       !/\b(church|volunteer|volunteers|ministry|worship|chapel|bible|pray|pastor)\b/.test(queryNorm);
     if (isPhoneScene) {
       if (!/\b(phone|smartphone|mobile|cellphone|texting)\b/i.test(tagsNorm)) {
@@ -5103,7 +5114,7 @@ export function evaluatePixabayMediaRelevance(params: {
       if (OFF_TOPIC_STREET_FOR_CHURCH_PHONE_RX.test(tagsNorm)) {
         return { accepted: false, score: 0, rejectReason: `church_phone_off_topic_setting (${tagsRaw.slice(0, 60)})` };
       }
-    } else if (isExplicitPeopleOrLaptopQuery) {
+    } else if (isExplicitPeopleOrLaptopQuery || isExplicitDeskOrActionQuery) {
       if (!CHURCH_HUMAN_PRESENCE_RX.test(tagsNorm)) {
         return { accepted: false, score: 0, rejectReason: `church_scene_mismatch (${tagsRaw.slice(0, 60)})` };
       }

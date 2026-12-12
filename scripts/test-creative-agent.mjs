@@ -4427,13 +4427,27 @@ test('64. v6.3 Brief-First per-scene Vision alignment, anti-bedroom/forest filte
   });
   assert.equal(hotelRoomClip.accepted, true, `Hotel clips MUST remain allowed (${hotelRoomClip.rejectReason})`);
 
-  // 2) Action-driven non-liturgical queries (writing notebook / scanning phone) MUST work even on church briefs
+  // 2) Action-driven non-liturgical queries (writing notebook / stressed desk / laptop reports) MUST work even on church briefs (even when Pixabay tags them office/business/tired!)
   const writingClip = evaluatePixabayMediaRelevance({
-    tags: 'man, writing, notebook, pen, paper, table, thinking, person',
+    tags: 'man, writing, notebook, pen, paper, office, business, workplace, desk, person',
     query: 'man writing notebook pen',
     industry: 'church',
   });
-  assert.equal(writingClip.accepted, true, `Writing-on-paper action clip must pass church filter (${writingClip.rejectReason})`);
+  assert.equal(writingClip.accepted, true, `Writing-on-paper action clip tagged office/workplace must pass church filter (${writingClip.rejectReason})`);
+
+  const stressedPaperClip = evaluatePixabayMediaRelevance({
+    tags: 'man, tired, stressed, desk, paperwork, office, workplace, thinking',
+    query: 'stressed person working desk',
+    industry: 'church',
+  });
+  assert.equal(stressedPaperClip.accepted, true, `Stressed-at-desk clip must pass church filter (${stressedPaperClip.rejectReason})`);
+
+  const laptopReportClip = evaluatePixabayMediaRelevance({
+    tags: 'man, laptop, computer, smiling, business, office, workplace, reports',
+    query: 'man working laptop smiling',
+    industry: 'church',
+  });
+  assert.equal(laptopReportClip.accepted, true, `Laptop-reports clip must pass church filter (${laptopReportClip.rejectReason})`);
 
   // 3) Per-scene fallback queries MUST produce concrete action queries without ethnicity starvation prefixes
   const paperQueries = buildSceneFallbackQueriesFromScene({

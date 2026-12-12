@@ -413,7 +413,7 @@ async function verifyStockCandidateWithVisionEdge(params: {
 `
       : `
 `) +
-    `APRUEBA (approved=true) ÚNICAMENTE tomas reales, nítidas, con rostro humano visible sin cortes y bien iluminadas que acompañen con naturalidad la acción y emoción de la frase (match_score >= 6; usa 5 solo si es B-roll coherente del mismo tono/rubro)${strictHisp ? ' cumpliendo el perfil hispano/latino' : ''}.
+    `APRUEBA (approved=true) tomas reales, nítidas, con rostro humano visible sin cortes y bien iluminadas que acompañen con naturalidad la acción y emoción de la frase (match_score >= 5)${strictHisp ? ' cumpliendo el perfil hispano/latino' : ''}.
 
 ` +
     `Devuelve SOLO JSON exacto: ` +
@@ -496,8 +496,8 @@ async function verifyStockCandidateWithVisionEdge(params: {
       : parsed.matches_scene_context === false ? 2 : 5;
     const matchesCtx = matchScore >= 5;
     const qualityOk = parsed.quality_ok !== false && isReal && !isHandsOrIllust && !violatesAvoid && matchesRegion;
-    // v6.3: strong visual match (match_score >= 6) approves immediately; match_score === 5 with qualityOk serves as clean tone-coherent B-roll fallback.
-    const approved = qualityOk && matchScore >= 6;
+    // v6.3.1: strict qualityOk (visible uncropped face, no back-of-head, no forest/bedroom/facade, emotion aligned) + matchScore >= 5 approves cleanly on first hit!
+    const approved = qualityOk && matchesCtx;
     const whatSeenEs = String(parsed.what_is_seen_es || '').trim().slice(0, 140);
 
     const verdict: VisionCandidateVerdict = {
@@ -2198,6 +2198,42 @@ async function resolvePlannedSceneMediaOnEdge(params: {
         // Prefer clips NOT recently used in consecutive reels of this Brand Kit
         qCands.sort((a, b) => Number(a.isRecent) - Number(b.isRecent));
         if (qCands.length > 0) perQueryQueues.push(qCands);
+      }
+
+      // If strict niche tag pre-filtering left < 3 video candidates for this scene (any industry!),
+      // fetch 2 universal human-action queries without niche tag lock and let OpenAI Vision judge the real pixels!
+      const totalInitialVideos = perQueryQueues.reduce((acc, qArr) => acc + qArr.length, 0);
+      if (totalInitialVideos < 3 && queriesToSearch.length > 0) {
+        const broadQueries = queriesToSearch.slice(0, 2);
+        const broadHitsList = await Promise.all(
+          broadQueries.map(async (q) => {
+            const [pxB, pbB] = await Promise.all([
+              hasPexels ? searchPexelsVideosLiveEdge(q, 8, { industry: 'business', avoidTerms }) : Promise.resolve([]),
+              hasPixabay ? searchPixabayVideosLiveEdge(q, 10, { industry: 'business', avoidTerms }) : Promise.resolve([]),
+            ]);
+            return [...pxB, ...pbB];
+          }),
+        );
+        for (let bqi = 0; bqi < broadQueries.length; bqi++) {
+          const bq = broadQueries[bqi];
+          const bCands: Array<{ item: LiveStockVideoItem; query: string; clipKey: string; clipUrl: string; isRecent: boolean }> = [];
+          for (const h of broadHitsList[bqi] || []) {
+            const clipKey = `${h.provider}_video:${h.id}`;
+            const clipUrl = h.video_url || h.large_video_url;
+            if (
+              usedClipKeys.has(clipKey) ||
+              recentBrandClipKeys.has(clipKey) ||
+              (clipUrl && usedClipKeys.has(`url:${clipUrl}`)) ||
+              rejectedVisionClipKeys.has(clipKey) ||
+              seenCandidateIds.has(clipKey)
+            ) {
+              continue;
+            }
+            seenCandidateIds.add(clipKey);
+            bCands.push({ item: h, query: bq, clipKey, clipUrl, isRecent: false });
+          }
+          if (bCands.length > 0) perQueryQueues.push(bCands);
+        }
       }
 
       // Interleave candidates round-robin across queries: q0[0], q1[0], q2[0], ..., q0[1], q1[1], ...
