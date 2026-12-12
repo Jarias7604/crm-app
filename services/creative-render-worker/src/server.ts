@@ -1252,6 +1252,9 @@ const OFF_TOPIC_SLEEP_OUTDOOR_TAGS_RX =
 const OFF_TOPIC_CORPORATE_FOR_CHURCH_RX =
   /\b(corporate|startup|marketing|skyscraper|stock[\s-]?market|boardroom|forex|crypto|office[\s-]?building|office|conference|congress|seminar|convention|lanyard|name[\s-]?badge|networking|presentation|podcast|microphone|radio|payroll|business|businessman|businesswoman|businessperson|suit|necktie|tie|cubicle|briefcase|accounting|finance|employee|coworker|workplace|executive|tired|exhausted|overtime|interview|job|sport|sports|fitness|workout|exercise|running|runner|jogging|marathon|race|athlete|gymnastics|stretching|sportswear|yoga|cycling|swimming|fountain|tourism|tourist|landmark|monument|statue|castle|drone|aerial|skyline|cityscape)\b/i;
 
+const OFF_TOPIC_HARD_CHURCH_JUNK_RX =
+  /\b(skyscraper|stock[\s-]?market|boardroom|forex|crypto|conference|congress|seminar|convention|lanyard|name[\s-]?badge|podcast|microphone|radio|payroll|sport|sports|fitness|workout|exercise|running|runner|jogging|marathon|race|athlete|gymnastics|stretching|sportswear|yoga|cycling|swimming|fountain|tourism|tourist|landmark|monument|statue|castle|drone|aerial|skyline|cityscape)\b/i;
+
 const OFF_TOPIC_STREET_FOR_CHURCH_PHONE_RX =
   /\b(city[\s-]?street|traffic|sidewalk|pedestrian|sunglasses|man[\s-]?bun|shopping|beach|driving|nightclub|party|bar|alcohol)\b/i;
 
@@ -1333,8 +1336,18 @@ export function evaluatePixabayVideoHit(params: {
   if (!allowsSleepOutdoor && OFF_TOPIC_SLEEP_OUTDOOR_TAGS_RX.test(tagsNorm)) {
     return { accepted: false, score: 0, rejectReason: `off_topic_bedroom_or_forest (${tagsRaw.slice(0, 56)})` };
   }
-  if (ind === 'church' && OFF_TOPIC_CORPORATE_FOR_CHURCH_RX.test(tagsNorm)) {
-    return { accepted: false, score: 0, rejectReason: `off_topic_corporate_for_church (${tagsRaw.slice(0, 56)})` };
+  const isExplicitChurchActionQuery =
+    ind === 'church' &&
+    /\b(writing|notebook|clipboard|notes|pen|paper|desk|stressed|worried|frustrated|thoughtful|qr|scan|report|reports|dashboard|laptop|computer|tablet|working|greeting|friends|family|smiling|talking|welcome|friendly|team|people|person|man|woman)\b/.test(queryNorm) &&
+    !/\b(church|volunteer|volunteers|worship|chapel|bible|pray|prayer|sermon)\b/.test(queryNorm);
+  if (ind === 'church') {
+    if (isExplicitChurchActionQuery) {
+      if (OFF_TOPIC_HARD_CHURCH_JUNK_RX.test(tagsNorm)) {
+        return { accepted: false, score: 0, rejectReason: `off_topic_corporate_for_church (${tagsRaw.slice(0, 56)})` };
+      }
+    } else if (OFF_TOPIC_CORPORATE_FOR_CHURCH_RX.test(tagsNorm)) {
+      return { accepted: false, score: 0, rejectReason: `off_topic_corporate_for_church (${tagsRaw.slice(0, 56)})` };
+    }
   }
   // Universal action-fit evaluation across ALL industries (rejects blurry silhouettes, warehouse forklifts in accounting, hairdressers in office scenes, vinyl turntables, and clips that do NOT show the requested scene action!)
   let actionBonus = 0;
@@ -1363,6 +1376,10 @@ export function evaluatePixabayVideoHit(params: {
       }
       if (OFF_TOPIC_STREET_FOR_CHURCH_PHONE_RX.test(tagsNorm)) {
         return { accepted: false, score: 0, rejectReason: `church_phone_off_topic_setting (${tagsRaw.slice(0, 56)})` };
+      }
+    } else if (isExplicitChurchActionQuery) {
+      if (!CHURCH_HUMAN_PRESENCE_RX.test(tagsNorm)) {
+        return { accepted: false, score: 0, rejectReason: `church_scene_mismatch (${tagsRaw.slice(0, 56)})` };
       }
     } else if (!CHURCH_MINISTRY_ANCHOR_RX.test(tagsNorm) || !CHURCH_HUMAN_PRESENCE_RX.test(tagsNorm)) {
       return { accepted: false, score: 0, rejectReason: `church_scene_mismatch (${tagsRaw.slice(0, 56)})` };
@@ -3574,7 +3591,9 @@ async function auditContactSheetWithVision(params: {
       '{"approved": true|false, "score": 0..100, "blocking_es": ["..."], "warnings_es": ["..."]}',
       'REPRUEBA (approved=false, score <= 78) y explica en español claro (indicando el número de cuadro) si detectas CUALQUIERA de estos defectos visibles:',
       '- Render 3D, maniquí, figura plástica, CGI, caricatura, ilustración, vector o manos sueltas sin personas reales.',
-      '- Persona principal vista DE ESPALDAS o mostrando la nuca en cuadros de cuerpo (2–7) sin rostro visible.',
+      params.allScenesPreviewLocked
+        ? ''
+        : '- Persona principal vista DE ESPALDAS o mostrando la nuca en cuadros de cuerpo (2–7) sin rostro visible.',
       '- Aula escolar / pizarra, personas con mascarillas quirúrgicas/COVID, o documentos/hojas de números/hojas de cálculo impresas en papel o Excel como fondo stock (NO aplica a capturas reales de la app/web del cliente).',
       params.allScenesPreviewLocked
         ? ''
@@ -3994,11 +4013,28 @@ export function selectRetryScenesForQaFailure(params: {
     });
   }
 
-  return list.map((sc: any) =>
-    sc?.planned_media?.source === 'user_assigned_media' || sc?.media_requirement === 'real_screen_capture'
-      ? sc
-      : { ...sc, planned_media: undefined },
+  const allPreviewLocked = list.every(
+    (sc: any) =>
+      Boolean(sc?.planned_media?.locked_by_preview && sc?.planned_media?.url) ||
+      sc?.planned_media?.source === 'user_assigned_media' ||
+      sc?.media_requirement === 'real_screen_capture',
   );
+  // GOLDEN VISTA PREVIA -> MP4 CONTRACT: NEVER silently wipe all user-approved Preview scenes and substitute
+  // random Mixkit/fallback clips behind the user's back when every scene was locked in Vista Previa!
+  if (allPreviewLocked && failedSceneNums.size === 0) {
+    return list;
+  }
+
+  return list.map((sc: any, idx: number) => {
+    const sNum = Number(sc?.index) || idx + 1;
+    if (sc?.planned_media?.source === 'user_assigned_media' || sc?.media_requirement === 'real_screen_capture') {
+      return sc;
+    }
+    if (failedSceneNums.size > 0 && !failedSceneNums.has(sNum) && sc?.planned_media?.locked_by_preview) {
+      return sc;
+    }
+    return { ...sc, planned_media: undefined };
+  });
 }
 
 /**
@@ -4612,9 +4648,29 @@ app.post('/render-reel', async (req, res) => {
       ? req.body.recent_brand_clip_keys.map(String).filter(Boolean)
       : [];
     const qaNarrationScenes = Array.isArray(briefObj?.reel_script?.scenes) ? briefObj.reel_script.scenes : [];
+    const reqOverridesList: any[] = Array.isArray(req.body?.scene_media_overrides) ? req.body.scene_media_overrides : [];
+    const hasOverrideForSceneNum = (sNum: number, totalScenes: number): boolean =>
+      reqOverridesList.some((ov: any) => {
+        if (!ov?.url) return false;
+        const sl = ov.slot;
+        if (typeof sl === 'number') return sl === sNum || (sl === 0 && sNum === 1);
+        const parsedSl = Number(sl);
+        if (Number.isFinite(parsedSl) && parsedSl >= 1) return parsedSl === sNum;
+        if (sl === 'opening' && sNum === 1) return true;
+        if (sl === 'closing' && sNum === totalScenes) return true;
+        if (sl === 'development' && sNum > 1 && sNum < totalScenes) return true;
+        return false;
+      });
     const allScenesPreviewLockedForQa =
       qaNarrationScenes.length > 0 &&
-      qaNarrationScenes.every((s: any) => Boolean(s?.planned_media?.locked_by_preview && s?.planned_media?.url));
+      qaNarrationScenes.every((s: any, idx: number) => {
+        const sNum = Number(s?.index) || idx + 1;
+        return (
+          Boolean(s?.planned_media?.locked_by_preview && s?.planned_media?.url) ||
+          s?.planned_media?.source === 'user_assigned_media' ||
+          hasOverrideForSceneNum(sNum, qaNarrationScenes.length)
+        );
+      });
     const qaAllTexts = [
       briefObj?.headline,
       briefObj?.subheadline,
@@ -4652,7 +4708,12 @@ app.post('/render-reel', async (req, res) => {
     });
 
     // Real QA Gate: auto-retry ONCE with genuinely fresh alternative clips (surgical when only specific phrase(s) failed!)
-    if (!qaReport.passed) {
+    // GOLDEN CONTRACT: If EVERY scene was explicitly approved/locked in Vista Previa (including manual user overrides),
+    // NEVER discard the user's chosen scenes and replace them with random Mixkit/fallback clips behind their back!
+    const hasObjectiveNonPreviewFailure =
+      !allScenesPreviewLockedForQa ||
+      qaReport.blocking_reasons_es.some((r) => /negro|corrupt|resoluci|duraci|audio|lufs|pegad|marca|cta|duplicad/i.test(String(r || '')));
+    if (!qaReport.passed && hasObjectiveNonPreviewFailure) {
       console.warn(
         `[render-worker] QA Gate attempt 1 failed for job=${job_id} (score=${qaReport.score}): ${qaReport.blocking_reasons_es.join(' | ')}. Retrying once with fresh clips...`,
       );

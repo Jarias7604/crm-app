@@ -4479,4 +4479,6 @@ test('64. v6.3 Brief-First per-scene Vision alignment, anti-bedroom/forest filte
   assert.equal(serverSrc.includes('OFF_TOPIC_SLEEP_OUTDOOR_TAGS_RX'), true, 'Worker Pixabay filter must block bedroom/forest clips on commercial retries');
   assert.equal(serverSrc.includes('PROHIBIDO reportar "captura genérica falsa"'), true, 'Contact-sheet QA must never falsely flag authentic client captures as fake');
   assert.equal(serverSrc.includes('TALENTO APROBADO EN VISTA PREVIA'), true, 'Contact-sheet QA must not reject preview-locked clips over tiny-thumbnail ethnicity guesses');
+  assert.equal(serverSrc.includes('hasOverrideForSceneNum(sNum, qaNarrationScenes.length)'), true, 'Preview-locked detection must count manual user scene_media_overrides');
+  assert.equal(serverSrc.includes('GOLDEN VISTA PREVIA -> MP4 CONTRACT'), true, 'Retry logic must NEVER silently wipe user-approved Vista Previa clips and substitute Mixkit');
 });
