@@ -77,6 +77,7 @@ import {
   sanitizeFocusHighlight,
   sanitizeScopeId,
   sanitizeStockQueryAgainstAvoid,
+  shouldRequireProductScreenCapture,
   stripSensitivePii,
   summarizeMetaWinningSignals,
   truncateWholeWords,
@@ -1189,6 +1190,7 @@ async function verifyPoolCandidateWithVisionEdge(params: {
   strictHispanicOnly?: boolean;
 }): Promise<{
   approved: boolean;
+  eligibleMediumFallback?: boolean;
   what_is_seen_es: string;
   suggested_role: VerifiedVisualShot['suggested_role'];
   reason_es: string;
@@ -1214,6 +1216,7 @@ async function verifyPoolCandidateWithVisionEdge(params: {
       const m = (cached.metadata || {}) as any;
       return {
         approved: Boolean(cached.approved),
+        eligibleMediumFallback: Boolean(m.eligibleMediumFallback),
         what_is_seen_es: String(m.what_is_seen_es || cached.reason || 'Personas reales en entorno profesional'),
         suggested_role: ['opening', 'pain', 'solution', 'outcome', 'general'].includes(m.suggested_role)
           ? m.suggested_role
@@ -1304,13 +1307,14 @@ async function verifyPoolCandidateWithVisionEdge(params: {
     }
     const hispConf = String(parsed?.hispanic_confidence || '').toLowerCase();
     const approved = parsed?.approved === true && (!strictHisp || hispConf === 'high');
+    const eligibleMediumFallback = Boolean(strictHisp && parsed?.approved === true && hispConf === 'medium');
     const whatSeen = String(parsed?.what_is_seen_es || '').trim().slice(0, 140) || 'Personas reales en escena comercial';
     const role = ['opening', 'pain', 'solution', 'outcome', 'general'].includes(parsed?.suggested_role)
       ? parsed.suggested_role
       : 'general';
     const reason = String(
       !approved && parsed?.approved === true && strictHisp
-        ? `Confianza hispana insuficiente (${hispConf || 'low'})`
+        ? `Confianza hispana ${hispConf || 'low'}`
         : parsed?.reason_es || (approved ? whatSeen : 'Rechazado por filtro visual'),
     ).slice(0, 140);
 
@@ -1322,7 +1326,7 @@ async function verifyPoolCandidateWithVisionEdge(params: {
           approved,
           reason,
           vision_cost_usd: costUsd,
-          metadata: { approved, what_is_seen_es: whatSeen, suggested_role: role, reason_es: reason },
+          metadata: { approved, eligibleMediumFallback, what_is_seen_es: whatSeen, suggested_role: role, reason_es: reason },
           checked_at: new Date().toISOString(),
         },
         { onConflict: 'clip_key,criteria_hash' },
@@ -1331,9 +1335,76 @@ async function verifyPoolCandidateWithVisionEdge(params: {
       // Non-blocking cache write
     }
 
-    return { approved, what_is_seen_es: whatSeen, suggested_role: role, reason_es: reason, cacheHit: false, costUsd };
+    return { approved, eligibleMediumFallback, what_is_seen_es: whatSeen, suggested_role: role, reason_es: reason, cacheHit: false, costUsd };
   } catch {
     return { approved: false, what_is_seen_es: '', suggested_role: 'general', reason_es: 'Timeout Visión', cacheHit: false, costUsd: 0 };
+  }
+}
+
+/**
+ * Global Multi-Industry Visual Query Planner (v6.2):
+ * Translates ANY business niche, product, or service on earth (hotels, insurance, bakeries, clinics,
+ * salons, law firms, real estate, churches, SaaS, logistics, etc.) into 5 crisp 2-3 word English stock
+ * video queries depicting real people in action — ZERO hardcoded industry cap, ZERO avoid terms, and
+ * NEVER injecting ethnicity labels ("hispanic"/"latino") that empty Pixabay search results.
+ */
+async function generateUniversalStockQueriesWithLlm(params: {
+  topic: string;
+  objective: string;
+  extraNotes: string;
+  brandName: string;
+  brandTagline: string;
+  industry: string;
+  avoidTerms: string[];
+}): Promise<string[]> {
+  const openaiKey = (Deno.env.get('OPENAI_API_KEY') || '').trim();
+  if (!openaiKey) return [];
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4500);
+    const avoidStr = (params.avoidTerms || []).slice(0, 20).join(', ') || 'none';
+    const prompt =
+      `Generate 5 concise English stock-video search queries (2 to 3 simple concrete words each) to find REAL PEOPLE footage on Pixabay/Pexels for a commercial 9:16 Reel.\n` +
+      `Business: ${String(params.brandName || '').slice(0, 50)} (${String(params.brandTagline || params.industry || '').slice(0, 90)})\n` +
+      `Topic: ${String(params.topic || '').slice(0, 220)}\n` +
+      `Objective: ${String(params.objective || '').slice(0, 120)}\n` +
+      `Creative direction: ${String(params.extraNotes || '').slice(0, 220)}\n` +
+      `FORBIDDEN words/concepts (NEVER include): ${avoidStr}\n` +
+      `Rules:\n` +
+      `1. Each query MUST be 2-3 simple everyday English words depicting REAL PEOPLE doing concrete visible actions for this exact business (e.g. "chef cooking kitchen", "dentist smiling patient", "hotel reception guest", "woman smartphone smiling", "family new house").\n` +
+      `2. NEVER include ethnicity words ("hispanic", "latino", "latin") because stock search tags rarely use them; casting is filtered later by Vision.\n` +
+      `3. NEVER use abstract/software buzzwords ("efficiency", "software demo", "logo", "CTA", "records", "switching", "automation").\n` +
+      `4. Cover visual variety: opening situation, main service/action, happy customer/outcome.\n` +
+      `Return ONLY JSON: {"queries":["...","...","...","...","..."]}`;
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        temperature: 0.2,
+        max_tokens: 180,
+        response_format: { type: 'json_object' },
+        messages: [{ role: 'user', content: prompt }],
+      }),
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return [];
+    const data = await res.json();
+    const parsed = JSON.parse(String(data?.choices?.[0]?.message?.content || '{}'));
+    const rawList: string[] = Array.isArray(parsed?.queries) ? parsed.queries : [];
+    return rawList
+      .map((q) =>
+        String(q || '')
+          .replace(/\b(hispanic|latino|latina|latin|latinx)\b/gi, '')
+          .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim(),
+      )
+      .filter((q) => q.split(' ').length >= 2 && q.length >= 5)
+      .slice(0, 5);
+  } catch {
+    return [];
   }
 }
 
@@ -1374,12 +1445,21 @@ async function harvestVerifiedVisualPoolEdge(params: {
   const strictHispanicOnly = requiresStrictHispanicTalent(params.extraNotes, params.brandKit);
   const brandVisualKeywords = Array.isArray(params.brandKit?.visual_keywords) ? params.brandKit.visual_keywords : [];
 
-  const [recentClipKeys, productCaptures] = await Promise.all([
+  const [recentClipKeys, productCaptures, llmUniversalQueries] = await Promise.all([
     loadBrandRecentClipKeysEdge(params.adminClient, params.companyId, params.brandKit?.id ? String(params.brandKit.id) : null),
     loadAllBrandKitCapturesEdge(params.adminClient, params.companyId, params.brandKit?.id ? String(params.brandKit.id) : null, briefText),
+    generateUniversalStockQueriesWithLlm({
+      topic: params.topic,
+      objective: params.objective,
+      extraNotes: params.extraNotes,
+      brandName: String(params.brandKit?.name || ''),
+      brandTagline: String(params.brandKit?.tagline || ''),
+      industry: visualIndustry,
+      avoidTerms,
+    }),
   ]);
 
-  const queries = buildShotsFirstTopicQueries({
+  const fallbackQueries = buildShotsFirstTopicQueries({
     topic: params.topic,
     objective: params.objective,
     extraNotes: params.extraNotes,
@@ -1388,6 +1468,12 @@ async function harvestVerifiedVisualPoolEdge(params: {
     avoidTerms,
     strictHispanicOnly,
   });
+  const queries = Array.from(
+    new Set([
+      ...llmUniversalQueries.map((q) => sanitizeStockQueryAgainstAvoid(q, avoidTerms, visualIndustry, brandVisualKeywords)),
+      ...fallbackQueries,
+    ].filter((q) => q.length >= 4)),
+  ).slice(0, 8);
 
   const hasPexels = Boolean((Deno.env.get('PEXELS_API_KEY') || '').trim());
   const hasPixabay = Boolean((Deno.env.get('PIXABAY_API_KEY') || '').trim());
@@ -1440,8 +1526,9 @@ async function harvestVerifiedVisualPoolEdge(params: {
   };
 
   const desiredApprovedCount = sceneCount + 4; // Enough for every scene + 4 verified alternatives for "Cambiar"!
-  const maxVideoPaidCalls = hasPexels ? Math.min(18, sceneCount + 10) : Math.min(10, sceneCount + 4);
+  const maxVideoPaidCalls = hasPexels ? Math.min(18, sceneCount + 10) : Math.min(12, sceneCount + 6);
   const approvedShots: VerifiedVisualShot[] = [];
+  const mediumFallbackShots: VerifiedVisualShot[] = [];
   let videoPaidCalls = 0;
 
   // Evaluate in clean small batches of 4 in parallel for fast Preview response (~3-6s total!)
@@ -1471,15 +1558,7 @@ async function harvestVerifiedVisualPoolEdge(params: {
         if (v.costUsd > 0) visionAudit.api_calls += 1;
       }
       visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + v.costUsd).toFixed(6));
-      if (!v.approved) {
-        visionAudit.rejected_count += 1;
-        if (visionAudit.rejected_samples.length < 10) {
-          visionAudit.rejected_samples.push({ clip_key: clipKey, reason_es: v.reason_es });
-        }
-        continue;
-      }
-      visionAudit.approved_count += 1;
-      approvedShots.push({
+      const candidateShot: VerifiedVisualShot = {
         shot_id: clipKey,
         clip_key: clipKey,
         provider: item.provider,
@@ -1493,7 +1572,19 @@ async function harvestVerifiedVisualPoolEdge(params: {
         width: item.width,
         height: item.height,
         duration: item.duration,
-      });
+      };
+      if (!v.approved) {
+        if (v.eligibleMediumFallback) {
+          mediumFallbackShots.push(candidateShot);
+        }
+        visionAudit.rejected_count += 1;
+        if (visionAudit.rejected_samples.length < 10) {
+          visionAudit.rejected_samples.push({ clip_key: clipKey, reason_es: v.reason_es });
+        }
+        continue;
+      }
+      visionAudit.approved_count += 1;
+      approvedShots.push(candidateShot);
     }
   }
 
@@ -1554,12 +1645,7 @@ async function harvestVerifiedVisualPoolEdge(params: {
           if (v.costUsd > 0) visionAudit.api_calls += 1;
         }
         visionAudit.estimated_cost_usd = Number((visionAudit.estimated_cost_usd + v.costUsd).toFixed(6));
-        if (!v.approved) {
-          visionAudit.rejected_count += 1;
-          continue;
-        }
-        visionAudit.approved_count += 1;
-        approvedShots.push({
+        const photoShot: VerifiedVisualShot = {
           shot_id: clipKey,
           clip_key: clipKey,
           provider: p.provider,
@@ -1572,17 +1658,38 @@ async function harvestVerifiedVisualPoolEdge(params: {
           is_product_capture: false,
           width: p.width,
           height: p.height,
-        });
+        };
+        if (!v.approved) {
+          if (v.eligibleMediumFallback) mediumFallbackShots.push(photoShot);
+          visionAudit.rejected_count += 1;
+          continue;
+        }
+        visionAudit.approved_count += 1;
+        approvedShots.push(photoShot);
       }
     }
   }
 
-  const normTopic = briefText.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const includeProductCapture =
-    productCaptures.length > 0 &&
-    /\b(app|aplicacion|software|plataforma|sistema|interfaz|panel|tablero|dashboard|crm|erp|pantalla|captura|confirmaciones|turnos|asistencia|voluntarios|demo|selector|portal|automatiz)/i.test(
-      normTopic,
-    );
+  // If strict Hispanic filtering yielded fewer "high" shots than scenes, backfill remaining slots with
+  // Vision-approved "medium" (natural LATAM-compatible real people — NEVER "low"!) so scenes never starve.
+  if (approvedShots.length < sceneCount + 2 && mediumFallbackShots.length > 0) {
+    const existingKeys = new Set(approvedShots.map((s) => s.clip_key));
+    for (const ms of mediumFallbackShots) {
+      if (approvedShots.length >= sceneCount + 3) break;
+      if (existingKeys.has(ms.clip_key)) continue;
+      existingKeys.add(ms.clip_key);
+      approvedShots.push(ms);
+    }
+  }
+
+  const includeProductCapture = shouldRequireProductScreenCapture({
+    topic: params.topic,
+    objective: params.objective,
+    extraNotes: params.extraNotes,
+    brandKit: params.brandKit,
+    sceneMediaOverrides: params.sceneMediaOverrides,
+    hasBrandCaptures: productCaptures.length > 0,
+  });
 
   const { assigned, alternatives } = assignVerifiedShotsToSlots({
     sceneCount,
@@ -1720,9 +1827,21 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       : Promise.resolve([]),
   ]);
 
-  // If the selected Brand Kit has real product captures registered, ensure at least 1 solution/demo scene showcases it with zoom!
+  // Only inject a product capture scene & flag brand_has_real_captures when the brief/Brand Kit is
+  // genuinely showcasing a software/app/UI or the user explicitly attached a capture — NEVER force a
+  // website screenshot into a restaurant, dental clinic, hotel, salon, real estate, or law firm Reel!
   const effectiveBrandCaptureUrl = allBrandCaptures[0]?.url || null;
+  const shouldUseBrandScreenCapture = shouldRequireProductScreenCapture({
+    topic: params.topic,
+    objective: params.objective,
+    extraNotes: params.extraNotes,
+    brandKit: params.brandKit,
+    scenes,
+    sceneMediaOverrides: overrides,
+    hasBrandCaptures: Boolean(effectiveBrandCaptureUrl),
+  });
   if (
+    shouldUseBrandScreenCapture &&
     effectiveBrandCaptureUrl &&
     !scenes.some((s: any) => s?.media_requirement === 'real_screen_capture')
   ) {
@@ -1814,9 +1933,10 @@ async function resolvePlannedSceneMediaOnEdge(params: {
     return { scNum, actionIntent, queries };
   });
 
-  // Warm primary queries in parallel for scenes that need Auto Real search
+  // Warm primary queries in parallel for scenes that need Auto Real search (UNIFIED Pexels + Pixabay!)
   const hasPixabay = Boolean((Deno.env.get('PIXABAY_API_KEY') || '').trim());
-  if (hasPixabay) {
+  const hasPexels = Boolean((Deno.env.get('PEXELS_API_KEY') || '').trim());
+  if (hasPixabay || hasPexels) {
     await Promise.all(
       scenes.map((sc: any, arrIdx: number) => {
         const meta = sceneSearchMeta[arrIdx];
@@ -1829,11 +1949,22 @@ async function resolvePlannedSceneMediaOnEdge(params: {
         if (ov || alreadyLocked || sc.media_requirement === 'real_screen_capture' || !meta.queries[0]) {
           return Promise.resolve([]);
         }
-        return searchPixabayVideosLiveEdge(meta.queries[0], 12, {
-          industry: visualIndustry,
-          avoidTerms,
-          actionIntent: meta.actionIntent,
-        });
+        return Promise.all([
+          hasPexels
+            ? searchPexelsVideosLiveEdge(meta.queries[0], 10, {
+                industry: visualIndustry,
+                avoidTerms,
+                actionIntent: meta.actionIntent,
+              })
+            : Promise.resolve([]),
+          hasPixabay
+            ? searchPixabayVideosLiveEdge(meta.queries[0], 12, {
+                industry: visualIndustry,
+                avoidTerms,
+                actionIntent: meta.actionIntent,
+              })
+            : Promise.resolve([]),
+        ]);
       }),
     );
   }
@@ -1989,22 +2120,40 @@ async function resolvePlannedSceneMediaOnEdge(params: {
     let bestRelatedVideo: { item: LiveStockVideoItem; query: string; clipKey: string; clipUrl: string; score: number } | null = null;
     let bestRelatedPhoto: { item: LiveStockPhotoItem; query: string; clipKey: string; photoUrl: string; score: number } | null = null;
 
-    if (hasPixabay) {
+    if (hasPixabay || hasPexels) {
       const seenCandidateIds = new Set<string>();
       const perQueryQueues: Array<Array<{ item: LiveStockVideoItem; query: string; clipKey: string; clipUrl: string; isRecent: boolean }>> = [];
       let sceneTotalChecked = 0;
       const MAX_TOTAL_CANDIDATES_WITH_CACHE = 15;
 
-      // Fetch up to 4 distinct queries in parallel so round-robin can jump immediately to a cleaner fallback query if q[0] fails Vision
+      // Fetch up to 4 distinct queries in parallel across BOTH Pexels & Pixabay so round-robin stays rich in any industry
       const queriesToSearch = meta.queries.slice(0, 4);
       const queryHitsList = await Promise.all(
-        queriesToSearch.map((q) =>
-          searchPixabayVideosLiveEdge(q, 12, {
-            industry: visualIndustry,
-            avoidTerms,
-            actionIntent: meta.actionIntent,
-          }),
-        ),
+        queriesToSearch.map(async (q) => {
+          const [pxHits, pbHits] = await Promise.all([
+            hasPexels
+              ? searchPexelsVideosLiveEdge(q, 10, {
+                  industry: visualIndustry,
+                  avoidTerms,
+                  actionIntent: meta.actionIntent,
+                })
+              : Promise.resolve([]),
+            hasPixabay
+              ? searchPixabayVideosLiveEdge(q, 12, {
+                  industry: visualIndustry,
+                  avoidTerms,
+                  actionIntent: meta.actionIntent,
+                })
+              : Promise.resolve([]),
+          ]);
+          const merged: LiveStockVideoItem[] = [];
+          const maxL = Math.max(pxHits.length, pbHits.length);
+          for (let k = 0; k < maxL; k++) {
+            if (k < pxHits.length) merged.push(pxHits[k]);
+            if (k < pbHits.length) merged.push(pbHits[k]);
+          }
+          return merged;
+        }),
       );
 
       for (let qi = 0; qi < queriesToSearch.length; qi++) {
@@ -2012,7 +2161,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
         const hits = queryHitsList[qi] || [];
         const qCands: Array<{ item: LiveStockVideoItem; query: string; clipKey: string; clipUrl: string; isRecent: boolean }> = [];
         for (const h of hits) {
-          const clipKey = `pixabay_video:${h.id}`;
+          const clipKey = `${h.provider}_video:${h.id}`;
           const clipUrl = h.video_url || h.large_video_url;
           // HARD-SKIP any clip already used in this reel OR recently used by ANY Brand Kit of this same account!
           if (
@@ -2121,41 +2270,55 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       const planned: PlannedSceneMedia = {
         url: chosenVideo.video_url || chosenVideo.large_video_url,
         preview_thumbnail_url: chosenVideo.preview_image_url || null,
-        source: 'pixabay_live_video',
+        source: chosenVideo.provider === 'pexels' ? 'pexels_live_video' : 'pixabay_live_video',
         media_type: 'video',
-        label: chosenUnverifiedReason ? `SIN VERIFICAR (${chosenUnverifiedReason}) · ${shortTags}` : shortTags ? `Clip real verificado · ${shortTags}` : `Pixabay #${chosenVideo.id}`,
+        label: chosenUnverifiedReason ? `SIN VERIFICAR (${chosenUnverifiedReason}) · ${shortTags}` : shortTags ? `Clip real verificado · ${shortTags}` : `${chosenVideo.provider === 'pexels' ? 'Pexels' : 'Pixabay'} #${chosenVideo.id}`,
         search_query: chosenQuery,
         candidate_tags: chosenVideo.tags,
         action_match_verified: !chosenUnverifiedReason,
         needs_review: Boolean(chosenUnverifiedReason),
         review_reason: chosenUnverifiedReason ? `Sin verificación visual: ${chosenUnverifiedReason}` : null,
         locked_by_preview: true,
-        clip_key: `pixabay_video:${chosenVideo.id}`,
+        clip_key: `${chosenVideo.provider}_video:${chosenVideo.id}`,
       };
       resolvedScenes.push({ ...sc, video_search_query: chosenQuery, planned_media: planned });
       continue;
     }
 
-    // 5) Secondary Auto Real check: real Pixabay PHOTO (strictly unique, round-robin across queries, within total cap of 3 paid calls/scene)
+    // 5) Secondary Auto Real check: real Pexels + Pixabay PHOTO (strictly unique, round-robin across queries, within total cap of 3 paid calls/scene)
     let chosenPhoto: LiveStockPhotoItem | null = null;
-    if (hasPixabay && sceneVisionApiCalls < MAX_VISION_CANDIDATES_PER_SCENE) {
+    if ((hasPixabay || hasPexels) && sceneVisionApiCalls < MAX_VISION_CANDIDATES_PER_SCENE) {
       const seenPhotoKeys = new Set<string>();
       const photoQueues: Array<Array<{ item: LiveStockPhotoItem; query: string; clipKey: string; photoUrl: string; isRecent: boolean }>> = [];
       const photoQueries = meta.queries.slice(0, 3);
       const photoHitsList = await Promise.all(
-        photoQueries.map((q) =>
-          searchPixabayPhotosLive(q, 10, {
-            industry: visualIndustry,
-            avoidTerms,
-            actionIntent: meta.actionIntent,
-          }),
-        ),
+        photoQueries.map(async (q) => {
+          const [pxPh, pbPh] = await Promise.all([
+            hasPexels
+              ? searchPexelsPhotosLiveEdge(q, 8, { industry: visualIndustry, avoidTerms })
+              : Promise.resolve([]),
+            hasPixabay
+              ? searchPixabayPhotosLive(q, 10, {
+                  industry: visualIndustry,
+                  avoidTerms,
+                  actionIntent: meta.actionIntent,
+                })
+              : Promise.resolve([]),
+          ]);
+          const merged: LiveStockPhotoItem[] = [];
+          const maxL = Math.max(pxPh.length, pbPh.length);
+          for (let k = 0; k < maxL; k++) {
+            if (k < pxPh.length) merged.push(pxPh[k]);
+            if (k < pbPh.length) merged.push(pbPh[k]);
+          }
+          return merged;
+        }),
       );
       for (let qi = 0; qi < photoQueries.length; qi++) {
         const q = photoQueries[qi];
         const qCands: Array<{ item: LiveStockPhotoItem; query: string; clipKey: string; photoUrl: string; isRecent: boolean }> = [];
         for (const p of photoHitsList[qi] || []) {
-          const clipKey = `pixabay_photo:${p.id}`;
+          const clipKey = `${p.provider}_photo:${p.id}`;
           const photoUrl = p.large_url || p.preview_url;
           // HARD-SKIP any photo already used in this reel OR recently used by ANY Brand Kit of this same account!
           if (
@@ -2256,16 +2419,16 @@ async function resolvePlannedSceneMediaOnEdge(params: {
       const planned: PlannedSceneMedia = {
         url: chosenPhoto.large_url || chosenPhoto.preview_url,
         preview_thumbnail_url: chosenPhoto.preview_url || chosenPhoto.large_url,
-        source: 'pixabay_live_photo',
+        source: chosenPhoto.provider === 'pexels' ? 'pexels_live_photo' : 'pixabay_live_photo',
         media_type: 'image',
-        label: chosenUnverifiedReason ? `SIN VERIFICAR (${chosenUnverifiedReason}) · ${shortTags}` : shortTags ? `Foto real verificada · ${shortTags}` : `Pixabay Foto #${chosenPhoto.id}`,
+        label: chosenUnverifiedReason ? `SIN VERIFICAR (${chosenUnverifiedReason}) · ${shortTags}` : shortTags ? `Foto real verificada · ${shortTags}` : `${chosenPhoto.provider === 'pexels' ? 'Pexels' : 'Pixabay'} Foto #${chosenPhoto.id}`,
         search_query: chosenQuery,
         candidate_tags: chosenPhoto.tags,
         action_match_verified: !chosenUnverifiedReason,
         needs_review: Boolean(chosenUnverifiedReason),
         review_reason: chosenUnverifiedReason ? `Sin verificación visual: ${chosenUnverifiedReason}` : null,
         locked_by_preview: true,
-        clip_key: `pixabay_photo:${chosenPhoto.id}`,
+        clip_key: `${chosenPhoto.provider}_photo:${chosenPhoto.id}`,
       };
       resolvedScenes.push({ ...sc, video_search_query: chosenQuery, planned_media: planned });
       continue;
@@ -2305,7 +2468,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
     workflow_demo: brief.workflow_demo
       ? {
           ...brief.workflow_demo,
-          ...(effectiveBrandCaptureUrl && !brief.workflow_demo.real_screen_url
+          ...(shouldUseBrandScreenCapture && effectiveBrandCaptureUrl && !brief.workflow_demo.real_screen_url
             ? { real_screen_url: effectiveBrandCaptureUrl }
             : {}),
           missing_product_capture: missingCapture,
@@ -2313,7 +2476,7 @@ async function resolvePlannedSceneMediaOnEdge(params: {
           avoid_illustrated_demo: captureReq.avoidIllustratedDemo || Boolean(brief.avoid_illustrated_demo),
         }
       : brief.workflow_demo,
-    brand_has_real_captures: Boolean(effectiveBrandCaptureUrl),
+    brand_has_real_captures: Boolean(shouldUseBrandScreenCapture && effectiveBrandCaptureUrl),
     strict_hispanic_only: strictHispanicOnly,
     reel_script: {
       ...brief.reel_script,
@@ -5964,8 +6127,17 @@ Deno.serve(async (req) => {
         const devImageOverride = sceneMediaOverrides.find(
           (m) => m.media_type === 'image' && (m.slot === 'development' || (typeof m.slot === 'number' && m.slot >= 2)),
         );
+        const wantsBrandCaptureOnExport = shouldRequireProductScreenCapture({
+          topic,
+          objective,
+          extraNotes,
+          brandKit,
+          scenes: brief.reel_script.scenes,
+          sceneMediaOverrides,
+          hasBrandCaptures: true,
+        });
         const brandAutoCapture =
-          !devImageOverride?.url && !brief.workflow_demo?.real_screen_url && brandKit.id
+          wantsBrandCaptureOnExport && !devImageOverride?.url && !brief.workflow_demo?.real_screen_url && brandKit.id
             ? await loadBestBrandKitProductCaptureEdge(
                 adminClient,
                 targetCompanyId,
@@ -5979,8 +6151,10 @@ Deno.serve(async (req) => {
           brandAutoCapture?.url ||
           (explicitCustomPhoto && !explicitCustomPhoto.includes('/creative-stock/') ? explicitCustomPhoto : null);
         const isUploadedRealScreen = Boolean(resolvedRealScreenUrl);
-        if (brandAutoCapture?.url) {
+        if (wantsBrandCaptureOnExport && brandAutoCapture?.url) {
           (brief as any).brand_has_real_captures = true;
+        } else if (!wantsBrandCaptureOnExport && !devImageOverride?.url) {
+          (brief as any).brand_has_real_captures = false;
         }
 
         if (resolvedRealScreenUrl) {

@@ -1949,9 +1949,46 @@ export function stripAvoidTermsFromNarration(
     }
   }
 
+  // Dynamic multi-industry guard: strip any explicit user-declared Spanish avoid word (>= 4 chars)
+  // across ANY industry (e.g. "dolor", "sangre", "agujas", "hipotecas", "comisiones") without ever
+  // touching the exact Brand Kit name or generic stopwords.
+  const brandWords = new Set(brandNorm.split(/[^a-z0-9]+/).filter((w) => w.length >= 3));
+  for (const rawTerm of avoidTerms) {
+    const cleanTerm = String(rawTerm || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim();
+    if (cleanTerm.length < 4 || /[^a-z0-9\s]/.test(cleanTerm)) continue;
+    if (AVOID_STOPWORDS.has(cleanTerm)) continue;
+    if (brandNorm && (brandNorm.includes(cleanTerm) || brandWords.has(cleanTerm))) continue;
+    // Skip English expansion tokens (only remove words actually written in Spanish narration)
+    if (/^(pastor|preacher|minister|church|chapel|temple|pulpit|sermon|congregation|religious|religion|worship|christian|bible|prayer|pray|cross|crucifix|altar|cathedral|sanctuary|pew|liturgy|empty|deserted|vacant|nobody|lonely|abandoned|spreadsheet|calculator|paperwork|animal|dog|cat|sheep|pet|coffee|cup|mug|barista|hands|illustration|drawing|cartoon|vector|robot|dark|sad|stressed|gloomy|boring|forklift|warehouse|pallet|factory|cargo|gratis|free)$/.test(cleanTerm)) {
+      continue;
+    }
+    const accentPattern = cleanTerm
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      .replace(/a/g, '[aá]')
+      .replace(/e/g, '[eé]')
+      .replace(/i/g, '[ií]')
+      .replace(/o/g, '[oó]')
+      .replace(/u/g, '[uúü]')
+      .replace(/n/g, '[nñ]');
+    const dynRx = new RegExp(`(?:\\bsin\\s+|\\bcon\\s+|\\bde\\s+|\\bni\\s+)?\\b${accentPattern}s?\\b`, 'gi');
+    if (dynRx.test(out)) {
+      removed.push(cleanTerm);
+      out = out.replace(dynRx, '');
+    }
+  }
+
   return {
-    text: out.replace(/\s{2,}/g, ' ').replace(/\s+([,.;:!?])/g, '$1').trim(),
-    removed,
+    text: out
+      .replace(/\s{2,}/g, ' ')
+      .replace(/\s+([,.;:!?])/g, '$1')
+      .replace(/,\s*,+/g, ',')
+      .replace(/\s+(?:y|o|ni)\s*([,.;:!?]|$)/gi, '$1')
+      .trim(),
+    removed: Array.from(new Set(removed)),
   };
 }
 
@@ -2188,7 +2225,7 @@ export function detectBriefIndustry(
     { id: 'beauty', rx: /\b(salon(?:es)?\s+de\s+belleza|peluquerias?|esteticas?|spas?|barberias?|skincare|manicure|estilistas?)\b/g },
     { id: 'fitness', rx: /\b(gimnasios?|fitness|entrenadores?|entrenamiento|crossfit|yoga|nutricion|atletas?)\b/g },
     { id: 'warehouse', rx: /\b(bodegas?|ferreterias?|almacen(?:es)?|montacargas|despacho|logistica|mercaderia|estanterias?|inventario\s+fisico|bodeguer[oa]s?)\b/g },
-    { id: 'retail', rx: /\b(tiendas?|punto\s+de\s+venta|pos\b|mostrador(?:es)?|boutiques?|supermercados?|comercios?|cajer[oa]s?|retail)\b/g },
+    { id: 'retail', rx: /\b(tiendas?|punto\s+de\s+venta|pos\b|mostrador(?:es)?|supermercados?|comercios?|cajer[oa]s?|retail)\b/g },
   ];
 
   // Extract avoid terms strictly to EXCLUDE banned industry visuals if the user explicitly forbade them
@@ -2311,6 +2348,74 @@ export function detectProductCaptureRequirement(params: {
     missingMessage: missingProductCapture ? 'Falta captura o grabación del producto' : null,
     targetDemoSceneIndex,
   };
+}
+
+/**
+ * Global Multi-Industry Product-Screen Gate:
+ * Ensures physical/service businesses (restaurants, clinics, hotels, real estate, salons, gyms, lawyers,
+ * auto shops, tourism, events, retail stores) NEVER have website screenshots forced into their Reels
+ * or fail QA just because their Brand Kit auto-saved a web capture.
+ * Returns true ONLY when the user explicitly attached a capture, explicitly requested a screen capture,
+ * OR the positive brief/Brand Kit is genuinely promoting a software/app/platform showcase.
+ */
+export function shouldRequireProductScreenCapture(params: {
+  topic?: string;
+  objective?: string;
+  extraNotes?: string;
+  brandKit?: Partial<BrandKitLike> | null;
+  scenes?: Array<{ index?: number; narration?: string; visual_cue?: string; action?: string; media_requirement?: SceneMediaRequirement }>;
+  sceneMediaOverrides?: Array<{ slot?: any; url?: string; media_type?: 'image' | 'video'; label?: string }>;
+  hasBrandCaptures?: boolean;
+}): boolean {
+  const overrides = Array.isArray(params.sceneMediaOverrides) ? params.sceneMediaOverrides : [];
+  if (overrides.some((ov) => ov?.url && ov.media_type === 'image' && (ov.slot === 'development' || Number(ov.slot) >= 2))) {
+    return true;
+  }
+
+  const req = detectProductCaptureRequirement({
+    topic: params.topic,
+    objective: params.objective,
+    extraNotes: params.extraNotes,
+    scenes: params.scenes,
+    sceneMediaOverrides: overrides,
+  });
+  if (req.requiresRealCapture) return true;
+  if (!params.hasBrandCaptures) return false;
+
+  const positiveBrief = stripNegativeClauses(
+    `${params.topic || ''} ${params.objective || ''} ${params.extraNotes || ''}`,
+  )
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const explicitSoftwareBrief =
+    /\b(app|aplicacion|software|plataforma|sistema|interfaz|panel|tablero|dashboard|crm|erp|saas|portal|automatiz\w*|modulo|facturacion\s+electronica|inventario\s+en\s+tiempo\s+real|registro\s+de\s+asistencia|confirmaciones\s+automaticas|turnos\s+de\s+voluntarios|seguimiento\s+por\s+sms|qr)\b/.test(
+      positiveBrief,
+    );
+  if (explicitSoftwareBrief) return true;
+
+  const brandInd = String(params.brandKit?.industry || '').toLowerCase().trim();
+  const physicalServiceIndustries = new Set([
+    'dental',
+    'health',
+    'veterinary',
+    'restaurant',
+    'real_estate',
+    'beauty',
+    'fitness',
+    'automotive',
+    'construction',
+    'legal',
+    'retail',
+  ]);
+  if (physicalServiceIndustries.has(brandInd)) return false;
+
+  const brandMeta = `${params.brandKit?.tagline || ''} ${(params.brandKit?.value_props || []).join(' ')}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return /\b(software|saas|plataforma|crm|erp|app\s+movil|aplicacion)\b/.test(brandMeta);
 }
 
 export function inferSceneActionIntent(params: {
@@ -2476,10 +2581,25 @@ export function evaluateClipActionFit(params: {
         /\b(laptop|computer|monitor|screen|typing|desk|office|workplace|accounting|finance|financial|calculator|documents?|paperwork|notebook|writing|tablet|business|corporate|executive|employee|manager|professional|working|payroll|chart|analytics|report)\b/.test(
           tagsNorm,
         );
-      if (!hasOfficeAction) {
-        return { ok: false, bonus: 0, reason: `action_mismatch:${params.actionIntent} (${tagsRaw.slice(0, 56)})` };
+      if (hasOfficeAction) {
+        return { ok: true, bonus: 4, reason: null };
       }
-      return { ok: true, bonus: 4, reason: null };
+      // Global multi-industry escape hatch: for ANY unlisted/custom industry (hotel, tourism, bakery,
+      // insurance, florist, events, photography, moving, etc.) where the query itself is NOT an office query,
+      // allow any clean human clip whose tags match the query's real-world subject instead of forcing office/laptop!
+      const queryExpectsOffice =
+        /\b(office|desk|laptop|computer|accountant|accounting|finance|financial|lawyer|attorney|corporate|executive|business)\b/.test(
+          qNorm,
+        );
+      if (!queryExpectsOffice && params.actionIntent === 'office_desk_work') {
+        const qContentTokens = qNorm
+          .split(/[^a-z0-9]+/)
+          .filter((w) => w.length >= 3 && !/^(the|and|for|with|from|smiling|happy|modern|bright|people|person|man|woman)$/.test(w));
+        if (qContentTokens.some((tok) => new RegExp(`\\b${tok}`, 'i').test(tagsNorm))) {
+          return { ok: true, bonus: 3, reason: null };
+        }
+      }
+      return { ok: false, bonus: 0, reason: `action_mismatch:${params.actionIntent} (${tagsRaw.slice(0, 56)})` };
     }
     case 'warehouse_logistics': {
       const hasWarehouseAction =
@@ -3859,25 +3979,55 @@ export function buildFallbackCreativeBrief(
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
-  const isChurch = /\b(iglesia|church|pastor|pastores|pastoral|ministerio|culto|voluntario|voluntarios|domingo|congregacion)\b/.test(contextHay);
+  const detectedInd = detectBriefIndustry(
+    `${cleanTopic} ${objective} ${extraNotes}`,
+    `${brand} ${brandKit.tagline || ''}`,
+    { brandIndustry: brandKit.industry },
+  );
+  const isChurch =
+    detectedInd === 'church' ||
+    /\b(iglesia|church|pastor|pastores|pastoral|ministerio|culto|voluntario|voluntarios|domingo|congregacion)\b/.test(contextHay);
+  const isErpCommerce =
+    !isChurch &&
+    (detectedInd === 'accounting' ||
+      detectedInd === 'warehouse' ||
+      /\b(erp|inventario|facturacion|pos\b|bodega|contabilidad|ventas\s+e\s+inventario)\b/.test(contextHay));
+
+  const cleanValueProps = (Array.isArray(brandKit.value_props) ? brandKit.value_props : [])
+    .map((v) => String(v || '').trim())
+    .filter((v) => v.length >= 4)
+    .slice(0, 3);
+  const cleanTagline = String(brandKit.tagline || '').trim();
 
   const headline = truncateWholeWords(cleanTopic, 44);
   const subheadline = isChurch
     ? `Organice equipos, voluntarios y turnos del domingo en minutos con ${brand}.`
-    : `Centralice la operación de ${pronoun} con ${brand} y obtenga control real cada día.`;
+    : isErpCommerce
+      ? `Centralice la operación de ${pronoun} con ${brand} y obtenga control real cada día.`
+      : cleanTagline.length >= 12
+        ? truncateWholeWords(`${cleanTagline} con ${brand}.`, 92)
+        : `Descubra una experiencia profesional y resultados reales con ${brand}.`;
   const bullets = isChurch
     ? ['Turnos de voluntarios claros', 'Confirmaciones automáticas', 'Domingo sin improvisaciones']
-    : ['Control en tiempo real', 'Menos errores manuales', 'Acompañamiento local'];
+    : isErpCommerce
+      ? ['Control en tiempo real', 'Menos errores manuales', 'Acompañamiento local']
+      : cleanValueProps.length >= 3
+        ? cleanValueProps
+        : ['Atención profesional dedicada', 'Calidad comprobada en cada detalle', 'Resultados claros desde el inicio'];
 
   const social_caption =
     `${headline}\n\n` +
     (isChurch
       ? `Con ${brand}, su equipo ministerial sabe exactamente quién sirve el domingo sin estrés ni mensajes perdidos el sábado por la noche.\n\n`
-      : `Con ${brand}, transforme la operación diaria de ${pronoun}: procesos ordenados, cifras claras al instante y resultados medibles.\n\n`) +
+      : isErpCommerce
+        ? `Con ${brand}, transforme la operación diaria de ${pronoun}: procesos ordenados, cifras claras al instante y resultados medibles.\n\n`
+        : `Con ${brand}, disfrute una solución pensada a la medida de lo que necesita: atención cercana, confianza y resultados reales.\n\n`) +
     `${cta}.\n\n` +
     (isChurch
       ? `#${brand.replace(/[^a-zA-Z0-9]/g, '')} #Iglesias #LiderazgoPastoral #Voluntarios`
-      : `#${brand.replace(/[^a-zA-Z0-9]/g, '')} #Empresas #Negocios #Productividad`);
+      : isErpCommerce
+        ? `#${brand.replace(/[^a-zA-Z0-9]/g, '')} #Empresas #Negocios #Productividad`
+        : `#${brand.replace(/[^a-zA-Z0-9]/g, '')} #Calidad #Servicios #Confianza`);
 
   const base: CreativeBriefPayload = {
     headline,
@@ -3888,7 +4038,9 @@ export function buildFallbackCreativeBrief(
     social_caption,
     hashtags: isChurch
       ? [`#${brand.replace(/[^a-zA-Z0-9]/g, '')}`, '#Iglesias', '#LiderazgoPastoral', '#Voluntarios']
-      : [`#${brand.replace(/[^a-zA-Z0-9]/g, '')}`, '#Empresas', '#Negocios', '#Productividad'],
+      : isErpCommerce
+        ? [`#${brand.replace(/[^a-zA-Z0-9]/g, '')}`, '#Empresas', '#Negocios', '#Productividad']
+        : [`#${brand.replace(/[^a-zA-Z0-9]/g, '')}`, '#Calidad', '#Servicios', '#Confianza'],
     meta_ad_headline: truncateWholeWords(`${truncateWholeWords(headline, 26)} — ${brand}`, 40),
     meta_ad_primary_text: social_caption,
     layout_variant: format === 'carousel_4_5' ? 'editorial_cards' : 'hero_split',
@@ -4034,7 +4186,54 @@ export function buildFallbackCreativeBrief(
       },
     ];
 
-    const base7 = isChurch ? churchScenes7 : businessScenes7;
+    const universalFallbackQuery =
+      DEFAULT_CLEAN_QUERY_BY_INDUSTRY[detectedInd] || 'happy customer smiling service';
+    const universalScenes7 = [
+      {
+        index: 1,
+        narration: `${shortHook}.`,
+        visual_cue: `Escena real de apertura enfocada en ${cleanTopic.slice(0, 60)}.`,
+        video_search_query: universalFallbackQuery,
+      },
+      {
+        index: 2,
+        narration: `Deje atrás la incertidumbre y el tiempo perdido buscando soluciones a medias.`,
+        visual_cue: `Persona real evaluando opciones antes de elegir a ${brand}.`,
+        video_search_query: universalFallbackQuery,
+      },
+      {
+        index: 3,
+        narration: `Con ${brand}, recibe ${bullets[0].toLowerCase()} desde el primer día.`,
+        visual_cue: `Equipo profesional de ${brand} en acción real.`,
+        video_search_query: universalFallbackQuery,
+      },
+      {
+        index: 4,
+        narration: `${bullets[1]} pensada para sus necesidades reales.`,
+        visual_cue: `Detalle real del servicio y acompañamiento cercano.`,
+        video_search_query: universalFallbackQuery,
+      },
+      {
+        index: 5,
+        narration: `${bullets[2]} con atención personalizada en cada paso.`,
+        visual_cue: `Cliente recibiendo atención cálida y profesional.`,
+        video_search_query: universalFallbackQuery,
+      },
+      {
+        index: 6,
+        narration: `Tranquilidad, confianza y resultados visibles con ${brand}.`,
+        visual_cue: `Clientes y equipo sonriendo satisfechos con el resultado.`,
+        video_search_query: universalFallbackQuery,
+      },
+      {
+        index: 7,
+        narration: `Dé el siguiente paso con ${brand}. ${cta}.`,
+        visual_cue: `Cierre luminoso con logo oficial de ${brand} y botón CTA.`,
+        video_search_query: universalFallbackQuery,
+      },
+    ];
+
+    const base7 = isChurch ? churchScenes7 : isErpCommerce ? businessScenes7 : universalScenes7;
     let scenes = base7;
     if (dur === 15) {
       scenes = [
@@ -4883,12 +5082,19 @@ export function evaluatePixabayMediaRelevance(params: {
     const isPhoneScene =
       /\b(phone|smartphone|mobile|cellphone|pastor)\b/.test(queryNorm) &&
       !/\b(volunteer|volunteers|team|meeting|community|family|worship|sunday|service)\b/.test(queryNorm);
+    const isExplicitPeopleOrLaptopQuery =
+      /\b(greeting|friends|family|laptop|tablet|smiling)\b/.test(queryNorm) &&
+      !/\b(church|volunteer|volunteers|ministry|worship|pastor)\b/.test(queryNorm);
     if (isPhoneScene) {
       if (!/\b(phone|smartphone|mobile|cellphone|texting)\b/i.test(tagsNorm)) {
         return { accepted: false, score: 0, rejectReason: `church_phone_scene_mismatch (${tagsRaw.slice(0, 60)})` };
       }
       if (OFF_TOPIC_STREET_FOR_CHURCH_PHONE_RX.test(tagsNorm)) {
         return { accepted: false, score: 0, rejectReason: `church_phone_off_topic_setting (${tagsRaw.slice(0, 60)})` };
+      }
+    } else if (isExplicitPeopleOrLaptopQuery) {
+      if (!CHURCH_HUMAN_PRESENCE_RX.test(tagsNorm)) {
+        return { accepted: false, score: 0, rejectReason: `church_scene_mismatch (${tagsRaw.slice(0, 60)})` };
       }
     } else if (!CHURCH_MINISTRY_ANCHOR_RX.test(tagsNorm) || !CHURCH_HUMAN_PRESENCE_RX.test(tagsNorm)) {
       return { accepted: false, score: 0, rejectReason: `church_scene_mismatch (${tagsRaw.slice(0, 60)})` };
@@ -6173,7 +6379,6 @@ export function buildShotsFirstTopicQueries(params: {
 }): string[] {
   const avoid = params.avoidTerms || [];
   const effInd = resolveEffectiveVisualIndustry(params.industry || 'business', avoid);
-  const hisp = params.strictHispanicOnly ? 'hispanic ' : '';
   const normTopic = stripNegativeClauses(`${params.topic || ''} ${params.objective || ''}`)
     .toLowerCase()
     .normalize('NFD')
@@ -6181,130 +6386,125 @@ export function buildShotsFirstTopicQueries(params: {
 
   const raw: string[] = [];
 
-  // 1) Action-anchored queries directly inspired by the topic's human reality (concise 2-4 words for high Pixabay hit rate)
-  if (/\b(mensaje|sms|whatsapp|celular|telefono|notificacion|confirmacion|chat|llamada|qr|codigo|escan)\b/.test(normTopic)) {
-    raw.push(
-      `${hisp}woman smartphone smiling`,
-      `${params.strictHispanicOnly ? 'latino ' : ''}person checking phone`,
-      `${hisp}man smartphone smiling`,
-    );
-  }
-  if (/\b(visitante|bienvenida|registro|asistencia|entrada|culto|servicio|reporte|datos|panel|tablero)\b/.test(normTopic)) {
-    raw.push(
-      `${hisp}people greeting smiling`,
-      `${hisp}man laptop office`,
-      `${hisp}friends talking smiling`,
-    );
-  }
-  if (/\b(equipo|voluntari|turno|coordin|reunion|organiza|lider)\b/.test(normTopic)) {
-    raw.push(
-      `${params.strictHispanicOnly ? 'latino ' : ''}team meeting laptop`,
-      `${hisp}colleagues smiling office`,
-    );
-  }
-  if (params.strictHispanicOnly) {
-    raw.push(
-      'latina woman smiling',
-      'latino businessman smiling',
-      'hispanic team smiling office',
-      'latina businesswoman laptop smiling',
-      'latino man office tablet smiling',
-      'latin american friends smiling together',
-    );
+  // 1) Action- & niche-anchored universal English queries (concise 2-3 words, NEVER poisoned by "hispanic"
+  //    in the search string so Pixabay/Pexels return 20-100+ real hits while Vision enforces casting!)
+  const UNIVERSAL_TOPIC_VISUALS: Array<[RegExp, string[]]> = [
+    [/\b(hotel|hospedaje|turismo|viaje|viajes|vacaciones|resort|aeropuerto|playa)\b/, ['hotel reception smiling', 'travel couple smiling', 'tourist family vacation']],
+    [/\b(seguro|seguros|poliza|aseguradora|proteccion\s+familiar|patrimonio)\b/, ['happy family home', 'advisor couple meeting', 'family smiling together']],
+    [/\b(panaderia|pasteleria|reposteria|cafe|cafeteria|barista|postres|pan\s+artesanal)\b/, ['baker kitchen smiling', 'barista coffee smiling', 'bakery customer smiling']],
+    [/\b(floristeria|flores|arreglos\s+florales|boda|bodas|evento|eventos|catering|banquete)\b/, ['florist flower shop', 'event guests smiling', 'celebration friends dinner']],
+    [/\b(envio|envios|paqueteria|mensajeria|delivery|transporte|mudanza|flete|flota)\b/, ['delivery driver package', 'logistics worker tablet', 'customer receiving package']],
+    [/\b(agencia|marketing|publicidad|redes\s+sociales|diseno|branding|fotografia|video)\b/, ['creative team laptop', 'marketing meeting smiling', 'designer working studio']],
+    [/\b(plomeria|electricista|aire\s+acondicionado|limpieza|jardineria|mantenimiento\s+del\s+hogar|panel(?:es)?\s+solares?)\b/, ['technician home repair', 'worker smiling home', 'engineer solar panels']],
+    [/\b(farmacia|medicamentos|optica|lentes|psicolog|terapia|fisioterapia|nutricion)\b/, ['pharmacist smiling customer', 'therapist patient talking', 'doctor smiling clinic']],
+    [/\b(mensaje|sms|whatsapp|celular|telefono|notificacion|confirmacion|chat|llamada|qr|codigo|escan)\b/, ['woman smartphone smiling', 'person checking phone', 'man smartphone smiling']],
+    [/\b(visitante|bienvenida|registro|asistencia|entrada|culto|servicio|reporte|datos|panel|tablero)\b/, ['people greeting smiling', 'man laptop office', 'friends talking smiling']],
+    [/\b(equipo|voluntari|turno|coordin|reunion|organiza|lider)\b/, ['team meeting laptop', 'colleagues smiling office']],
+  ];
+  for (const [rx, qs] of UNIVERSAL_TOPIC_VISUALS) {
+    if (rx.test(normTopic)) raw.push(...qs);
   }
 
-  // 2) Industry-native diverse queries covering opening, work/action, and warm outcome
+  // 2) Industry-native diverse concise queries (2-3 words for high Pixabay & Pexels hit rate across ALL sectors)
   const byIndustry: Record<string, string[]> = {
     dental: [
-      `${hisp}woman smiling teeth portrait`,
-      `${hisp}dentist patient modern dental clinic`,
-      `${hisp}man happy confident smile portrait`,
-      `${hisp}doctor consulting patient bright clinic`,
-      `dental clinic smiling patient`,
+      'woman smiling teeth',
+      'dentist patient clinic',
+      'happy smile portrait',
+      'doctor talking patient',
+      'dental clinic smiling',
     ],
     health: [
-      `${hisp}doctor patient consultation modern clinic`,
-      `${hisp}nurse tablet hospital smiling`,
-      `${hisp}happy patient doctor bright clinic`,
-      `medical clinic consultation smiling`,
+      'doctor patient clinic',
+      'nurse tablet hospital',
+      'happy patient doctor',
+      'medical consultation smiling',
     ],
     consulting: [
-      `${hisp}business team meeting laptop bright office`,
-      `${hisp}executive working laptop modern office`,
-      `${hisp}colleagues discussing strategy office`,
-      `${hisp}business leader smiling office portrait`,
-      `office team collaborating laptop`,
+      'team meeting laptop',
+      'executive laptop office',
+      'colleagues talking office',
+      'business leader smiling',
+      'office teamwork laptop',
     ],
     accounting: [
-      `${hisp}accountant working laptop modern office`,
-      `${hisp}businesswoman reviewing laptop desk`,
-      `${hisp}colleagues finance meeting laptop office`,
-      `${hisp}executive smiling modern office`,
+      'accountant laptop office',
+      'businesswoman laptop desk',
+      'finance meeting laptop',
+      'executive smiling office',
     ],
     church: [
-      `${hisp}friends greeting smiling`,
-      `${hisp}people talking smiling`,
-      `${hisp}community volunteers smiling`,
-      `${hisp}man smartphone smiling`,
-      `${hisp}team meeting laptop`,
-      `happy family smiling`,
+      'friends greeting smiling',
+      'people talking smiling',
+      'community volunteers smiling',
+      'man smartphone smiling',
+      'team meeting laptop',
+      'happy family smiling',
     ],
     restaurant: [
-      `${hisp}chef cooking restaurant kitchen`,
-      `${hisp}waiter serving smiling customer cafe`,
-      `${hisp}friends enjoying meal restaurant`,
+      'chef cooking kitchen',
+      'waiter serving customer',
+      'friends dining restaurant',
+      'restaurant team smiling',
     ],
     retail: [
-      `${hisp}shop owner smiling customer store`,
-      `${hisp}cashier tablet checkout boutique`,
-      `${hisp}happy customer shopping modern store`,
+      'shop owner customer',
+      'cashier tablet store',
+      'customer shopping smiling',
+      'boutique store owner',
     ],
     warehouse: [
-      `${hisp}warehouse worker tablet inventory`,
-      `${hisp}logistics team checking boxes`,
-      `${hisp}supervisor smiling modern warehouse`,
+      'warehouse worker tablet',
+      'logistics worker boxes',
+      'supervisor warehouse smiling',
     ],
     real_estate: [
-      `${hisp}real estate agent showing modern home`,
-      `${hisp}couple smiling new house keys`,
-      `${hisp}architect reviewing plans bright office`,
+      'real estate agent',
+      'couple new house',
+      'family smiling home',
+      'architect house plans',
     ],
     automotive: [
-      `${hisp}mechanic repairing car modern garage`,
-      `${hisp}auto technician inspecting vehicle`,
-      `${hisp}happy driver car keys dealership`,
+      'mechanic car garage',
+      'auto technician car',
+      'happy driver keys',
     ],
     education: [
-      `${hisp}teacher students laptop modern classroom`,
-      `${hisp}students studying together smiling`,
-      `${hisp}mentor explaining laptop office`,
+      'teacher students classroom',
+      'students studying laptop',
+      'mentor laptop smiling',
     ],
     beauty: [
-      `${hisp}stylist client modern beauty salon`,
-      `${hisp}woman glowing smile skincare spa`,
+      'hair stylist salon',
+      'woman skincare spa',
+      'beauty salon smiling',
     ],
     fitness: [
-      `${hisp}fitness trainer coaching client gym`,
-      `${hisp}people exercising modern gym smiling`,
+      'fitness trainer gym',
+      'people gym workout',
+      'athlete smiling gym',
     ],
     legal: [
-      `${hisp}lawyer consulting client modern office`,
-      `${hisp}attorney working laptop desk`,
+      'lawyer client office',
+      'attorney laptop desk',
+      'business handshake office',
     ],
     veterinary: [
-      `${hisp}veterinarian examining dog clinic`,
-      `${hisp}happy pet owner dog clinic`,
+      'veterinarian dog clinic',
+      'pet owner dog',
+      'vet smiling puppy',
     ],
     construction: [
-      `${hisp}architect engineer plans modern site`,
-      `${hisp}engineers reviewing project tablet`,
+      'architect blueprint site',
+      'engineers tablet construction',
+      'builder smiling helmet',
     ],
     business: [
-      `${hisp}business team meeting laptop modern office`,
-      `${hisp}woman checking smartphone bright office`,
-      `${hisp}colleagues collaborating tablet office`,
-      `${hisp}professional smiling modern office`,
-      `office teamwork laptop smiling`,
+      'team meeting laptop',
+      'woman smartphone smiling',
+      'colleagues tablet office',
+      'professional smiling office',
+      'office teamwork laptop',
     ],
   };
 
@@ -6314,6 +6514,11 @@ export function buildShotsFirstTopicQueries(params: {
   for (const kw of (params.brandVisualKeywords || []).slice(0, 2)) {
     const cleanKw = String(kw || '').trim();
     if (cleanKw.length >= 4) raw.push(cleanKw);
+  }
+
+  // 4) Optional supplementary LATAM casting hint at the END (great for Pexels without starving Pixabay!)
+  if (params.strictHispanicOnly) {
+    raw.push('latina woman smiling', 'latino man smiling');
   }
 
   return Array.from(

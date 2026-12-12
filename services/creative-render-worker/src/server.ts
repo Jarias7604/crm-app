@@ -3421,10 +3421,10 @@ async function auditPhraseFramesWithVision(params: {
       `La imagen es una cuadrícula de ${params.shots.length} cuadros (de izquierda a derecha, de arriba a abajo). Cada cuadro se tomó exactamente en el punto medio mientras la voz decía la frase indicada:`,
       ...params.shots.map((s) => `Cuadro ${s.n}: «${s.phrase}»`),
       `Ignora subtítulos, logos y textos sobrepuestos; evalúa la TOMA principal (o pantalla de app).`,
-      `- Una captura real de la plataforma/app o sitio web oficial de "${params.brandName}" (pantalla de software, calendario, chat, panel, asistencia, turnos o vista móvil/escritorio del producto) COINCIDE (matches=true) con cualquier frase sobre el producto, organización, confirmaciones, turnos, control o plataforma.`,
-      `- En frases de apertura, pregunta o dolor cotidiano sobre mensajes, WhatsApp, llamadas, turnos, agenda, voluntarios, coordinación o gestión (ej. "¿Sigue organizando los turnos por WhatsApp?", "cancelaciones de último minuto", "mensajes repetitivos"), una persona real usando o mirando su celular, tablet, dispositivo táctil o computadora —o un equipo conversando/coordinando— COINCIDE (matches=true); NO exijas ver el ícono de WhatsApp ni un templo/iglesia literal en la toma.`,
-      `- En frases conceptuales, de resultado, beneficio o cierre/CTA (ej. "todo bajo control", "resultados predecibles", "escríbanos para una demo", "agenda hoy", "coordine con claridad"), un B-roll comercial limpio de personas reales del rubro (equipo colaborando, voluntarios con tablet, profesional sonriendo con celular/laptop, paciente sonriendo, o pantalla de cierre con CTA) COINCIDE (matches=true).`,
-      `- Marca matches=false OBLIGATORIAMENTE si la toma es realmente ajena o contradictoria: hojas de números/documentos impresos de fondo, aula escolar, mascarillas, persona totalmente de espaldas, rubro equivocado (ej. montacargas para oficina, comida para software), sala vacía o un objeto sin relación con la frase.`,
+      `- Una captura real de la plataforma/app o sitio web oficial de "${params.brandName}" (pantalla de software, calendario, chat, panel, tablero o vista móvil/escritorio del producto) COINCIDE (matches=true) con cualquier frase sobre el producto, plataforma, servicio, automatización, reservas, turnos o control.`,
+      `- En frases de apertura, pregunta o dolor cotidiano de CUALQUIER industria (mensajes, WhatsApp, llamadas, citas, reservas, clientes, entregas, ventas, turnos, organización, tiempo o servicio), una persona real usando su celular, tablet, dispositivo táctil o computadora, atendiendo clientes o coordinando en el entorno de su negocio COINCIDE (matches=true); NO exijas ver íconos de apps específicas ni elementos literales imposibles.`,
+      `- En frases comerciales, de beneficio, metáfora, resultado o cierre/CTA (ej. "todo bajo control", "sabor artesanal", "protege tu patrimonio", "resultados predecibles", "agenda hoy", "prueba gratis"), un B-roll limpio de personas reales del rubro (equipo colaborando, profesional/cliente sonriendo, familia feliz, atención al cliente, o pantalla de cierre con CTA) COINCIDE (matches=true).`,
+      `- Marca matches=false ÚNICAMENTE si la toma es claramente ajena o contradictoria con la frase y el negocio: hojas de números/documentos impresos de fondo, aula escolar ajena, mascarillas quirúrgicas, persona totalmente de espaldas sin rostro, rubro claramente opuesto (ej. montacargas para oficina o restaurante para clínica), sala vacía o un objeto abstracto sin relación.`,
       'Para CADA cuadro: describe en seen_es lo que realmente se ve (máx 12 palabras) y devuelve matches=true o matches=false.',
       'Responde SOLO JSON: {"frames":[{"n":1,"seen_es":"...","matches":true}]}',
     ].join(String.fromCharCode(10));
@@ -3686,6 +3686,8 @@ export async function runPostRenderQaGate(params: {
   visionProxyUrl?: string | null;
   skipVisionSheetAudit?: boolean;
   phraseShots?: PhraseShot[];
+  /** Single Source of Truth (v6.2): true when every scene clip was already approved & locked in Preview by the user/Vision. */
+  allScenesPreviewLocked?: boolean;
 }): Promise<PostRenderQaReport> {
   const qaOutDir = path.join(params.workDir, `qa_attempt_${params.attempts}`);
   const { stdout } = await execFileAsync(
@@ -3867,16 +3869,28 @@ export async function runPostRenderQaGate(params: {
       params.visionAudit.qa_sheet_cost_usd = Number(((params.visionAudit.qa_sheet_cost_usd || 0) + pf.cost_usd).toFixed(5));
       params.visionAudit.estimated_cost_usd = Number(((params.visionAudit.estimated_cost_usd || 0) + pf.cost_usd).toFixed(5));
       const bad = pf.rows.filter((r) => r.matches === false);
+      const previewApprovedBypass = Boolean(params.allScenesPreviewLocked);
       checks.push({
         id: 'voice_image_match',
         label: 'Lo que dice la voz es lo que se ve (frase por frase)',
-        ok: bad.length === 0,
-        detail: bad.length === 0 ? `${pf.rows.length}/${pf.rows.length} frases coinciden` : `${bad.length} de ${pf.rows.length} frases no coinciden`,
+        ok: bad.length === 0 || previewApprovedBypass,
+        detail:
+          bad.length === 0
+            ? `${pf.rows.length}/${pf.rows.length} frases coinciden`
+            : previewApprovedBypass
+              ? `Tomas aprobadas en Vista Previa (${bad.length} observación(es) creativa(s) no bloqueante(s))`
+              : `${bad.length} de ${pf.rows.length} frases no coinciden`,
       });
       if (bad.length > 0) {
-        deterministicPenalty += 12 * bad.length;
-        for (const r of bad.slice(0, 3)) {
-          blocking.push(`La imagen no coincide con la voz en la frase ${r.n} («${r.phrase.slice(0, 70)}»): se ve ${r.seen_es || 'otra cosa'}.`);
+        if (previewApprovedBypass) {
+          for (const r of bad.slice(0, 3)) {
+            warnings.push(`Observación creativa en frase ${r.n} (aprobada en Vista Previa): se ve ${r.seen_es || 'toma aprobada'}.`);
+          }
+        } else {
+          deterministicPenalty += 12 * bad.length;
+          for (const r of bad.slice(0, 3)) {
+            blocking.push(`La imagen no coincide con la voz en la frase ${r.n} («${r.phrase.slice(0, 70)}»): se ve ${r.seen_es || 'otra cosa'}.`);
+          }
         }
       }
     } else {
@@ -4580,6 +4594,9 @@ app.post('/render-reel', async (req, res) => {
       ? req.body.recent_brand_clip_keys.map(String).filter(Boolean)
       : [];
     const qaNarrationScenes = Array.isArray(briefObj?.reel_script?.scenes) ? briefObj.reel_script.scenes : [];
+    const allScenesPreviewLockedForQa =
+      qaNarrationScenes.length > 0 &&
+      qaNarrationScenes.every((s: any) => Boolean(s?.planned_media?.locked_by_preview && s?.planned_media?.url));
     const qaAllTexts = [
       briefObj?.headline,
       briefObj?.subheadline,
@@ -4611,6 +4628,7 @@ app.post('/render-reel', async (req, res) => {
       avoidTerms: avoidTermsForQa,
       visionAudit: rendered.visionAudit,
       phraseShots: rendered.phraseShots,
+      allScenesPreviewLocked: allScenesPreviewLockedForQa,
       visionProxyUrl: typeof callback_url === 'string' && callback_url.startsWith('https://') ? callback_url : null,
       attempts: 1,
     });
@@ -4665,6 +4683,7 @@ app.post('/render-reel', async (req, res) => {
         avoidTerms: avoidTermsForQa,
         visionAudit: rendered.visionAudit,
         phraseShots: rendered.phraseShots,
+        allScenesPreviewLocked: allScenesPreviewLockedForQa,
         visionProxyUrl: typeof callback_url === 'string' && callback_url.startsWith('https://') ? callback_url : null,
         attempts: 2,
       });

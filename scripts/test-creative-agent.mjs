@@ -4272,3 +4272,129 @@ test('62. Anti-duplicate product capture guard in resolvePlannedSceneMediaOnEdge
     'Visitantes/asistencia/reportes brief must include greeting/talking/laptop queries',
   );
 });
+
+test('63. Global Multi-Industry SaaS Root-Cause Suite (8+ industries: software vs physical, zero query starvation, dynamic avoid, unified Preview->QA contract)', async () => {
+  const {
+    shouldRequireProductScreenCapture,
+    buildShotsFirstTopicQueries,
+    evaluatePixabayMediaRelevance,
+    stripAvoidTermsFromNarration,
+    extractAvoidTermsFromBrief,
+    buildFallbackCreativeBrief,
+  } = await helpersPromise;
+  const edgeSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  const serverSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+
+  // 1) Software vs Physical/Service Product-Screen Gate across 8+ industries
+  const saasReq = shouldRequireProductScreenCapture({
+    topic: 'Automatiza registro de asistencia con QR y seguimiento por SMS en una sola plataforma',
+    objective: 'Generar demos',
+    brandKit: { name: 'ChurchCloud', industry: 'church', tagline: 'Plataforma de gestión ministerial' },
+    hasBrandCaptures: true,
+  });
+  assert.equal(saasReq, true, 'Software/platform brief with Brand Kit captures MUST enable product screen capture');
+
+  for (const physicalCase of [
+    { name: 'La Parrilla Real', industry: 'restaurant', topic: 'Cortes artesanales a la brasa para cenar en familia' },
+    { name: 'Sonrisa Viva Dental', industry: 'dental', topic: 'Diseño de sonrisa y ortodoncia invisible sin dolor' },
+    { name: 'Hábitat Sur', industry: 'real_estate', topic: 'Casas nuevas en residencial privada con áreas verdes' },
+    { name: 'Bufete Lex', industry: 'legal', topic: 'Protege tu patrimonio familiar con asesoría jurídica preventiva' },
+    { name: 'Hotel Mirador', industry: 'business', topic: 'Escapada de fin de semana en hotel boutique frente al mar' },
+    { name: 'Seguros Confianza', industry: 'business', topic: 'Protección familiar y seguro médico sin letras pequeñas' },
+    { name: 'Panadería El Trigo', industry: 'business', topic: 'Pan artesanal recién horneado cada mañana en tu colonia' },
+  ]) {
+    const req = shouldRequireProductScreenCapture({
+      topic: physicalCase.topic,
+      objective: 'Captar clientes',
+      brandKit: { name: physicalCase.name, industry: physicalCase.industry, tagline: physicalCase.topic },
+      hasBrandCaptures: true, // Simulates auto-saved website capture from "Auto-completar desde mi web"
+    });
+    assert.equal(
+      req,
+      false,
+      `Physical/service brand "${physicalCase.name}" (${physicalCase.industry}) must NOT have website screenshots forced into its Reel`,
+    );
+
+    // Fallback brief for non-ERP businesses must NEVER leak "ventas, inventario y facturación"
+    const fb = buildFallbackCreativeBrief(physicalCase.topic, 'Captar clientes', 'reel_9_16', {
+      name: physicalCase.name,
+      industry: physicalCase.industry,
+      tagline: physicalCase.topic,
+      default_cta: 'Reserva hoy',
+    }, 15);
+    assert.equal(
+      /inventario y facturaci[oó]n/i.test(JSON.stringify(fb)),
+      false,
+      `Fallback brief for "${physicalCase.name}" must be authentic to its business, never hardcoded ERP copy`,
+    );
+  }
+
+  // 2) Zero Pixabay query starvation when strictHispanicOnly is true (primary queries must stay clean 2-3 words without "hispanic" prefix!)
+  const dentalQueries = buildShotsFirstTopicQueries({
+    topic: 'Ortodoncia invisible para adultos',
+    industry: 'dental',
+    strictHispanicOnly: true,
+  });
+  assert.equal(dentalQueries.length >= 4, true);
+  assert.equal(
+    dentalQueries.slice(0, 3).every((q) => !/\b(hispanic|latino|latina)\b/i.test(q)),
+    true,
+    `Primary stock queries must stay free of "hispanic/latino" prefixes so Pixabay does not starve: ${JSON.stringify(dentalQueries)}`,
+  );
+
+  // 3) Unlisted custom industries (Hotel Boutique, Seguros, Panadería, Floristería) generate tailored queries AND pass Pixabay relevance filter!
+  const hotelQueries = buildShotsFirstTopicQueries({
+    topic: 'Reserva tu fin de semana en nuestro hotel boutique frente a la playa',
+    industry: 'business',
+    strictHispanicOnly: true,
+  });
+  assert.equal(hotelQueries.some((q) => /hotel|travel|vacation/i.test(q)), true, `Hotel brief must produce hotel/travel queries: ${JSON.stringify(hotelQueries)}`);
+  const hotelClip = evaluatePixabayMediaRelevance({
+    tags: 'hotel, reception, woman, smiling, guest, lobby',
+    query: 'hotel reception smiling',
+    industry: 'business',
+    actionIntent: 'office_desk_work',
+  });
+  assert.equal(hotelClip.accepted, true, `Unlisted hotel industry clip MUST NOT be killed by office_desk_work filter (${hotelClip.rejectReason})`);
+
+  const bakeryQueries = buildShotsFirstTopicQueries({
+    topic: 'Panadería artesanal y café recién hecho cada mañana',
+    industry: 'business',
+  });
+  assert.equal(bakeryQueries.some((q) => /baker|bakery|barista/i.test(q)), true);
+  const bakeryClip = evaluatePixabayMediaRelevance({
+    tags: 'baker, bakery, bread, smiling, kitchen, woman, cafe',
+    query: 'baker kitchen smiling',
+    industry: 'business',
+    actionIntent: 'office_desk_work',
+  });
+  assert.equal(bakeryClip.accepted, true, `Unlisted bakery clip MUST pass relevance filter (${bakeryClip.rejectReason})`);
+
+  const insuranceQueries = buildShotsFirstTopicQueries({
+    topic: 'Protege el patrimonio de tu familia con seguros médicos a tu medida',
+    industry: 'business',
+  });
+  assert.equal(insuranceQueries.some((q) => /family|advisor/i.test(q)), true);
+
+  // 4) Dynamic "Qué evitar" narration guard works for ANY industry (dental, real estate, etc.) without touching Brand Kit name
+  const dentalAvoid = extractAvoidTermsFromBrief('Evitar: dolor, sangre, agujas');
+  const dentalClean = stripAvoidTermsFromNarration(
+    'Olvídate del dolor y sin agujas ni sangre en Clínica Dental Viva.',
+    dentalAvoid,
+    'Clínica Dental Viva',
+  );
+  assert.equal(/\b(dolor|sangre|agujas?)\b/i.test(dentalClean.text), false, `Dental avoid words must be stripped: "${dentalClean.text}"`);
+  assert.equal(dentalClean.text.includes('Clínica Dental Viva'), true, 'Exact Brand Kit name must remain untouched');
+
+  // 5) Architectural global guarantees in Edge Function + Cloud Run Worker
+  assert.equal(edgeSrc.includes('async function generateUniversalStockQueriesWithLlm('), true, 'Edge must include universal LLM stock query planner for any industry');
+  assert.equal(edgeSrc.includes('eligibleMediumFallback'), true, 'Vision pool must gracefully backfill medium LATAM-compatible shots to avoid starvation');
+  assert.equal(edgeSrc.includes('shouldRequireProductScreenCapture('), true, 'Edge must gate product captures via shouldRequireProductScreenCapture');
+  assert.equal(
+    edgeSrc.slice(edgeSrc.indexOf('async function resolvePlannedSceneMediaOnEdge')).includes('searchPexelsVideosLiveEdge('),
+    true,
+    'resolvePlannedSceneMediaOnEdge must unify Pexels + Pixabay',
+  );
+  assert.equal(serverSrc.includes('allScenesPreviewLocked?: boolean'), true, 'Post-Render QA must accept allScenesPreviewLocked single-source-of-truth contract');
+  assert.equal(serverSrc.includes('const previewApprovedBypass = Boolean(params.allScenesPreviewLocked)'), true, 'Preview-locked scenes must not be contradicted by subjective single-frame phrase-match blocks');
+});
