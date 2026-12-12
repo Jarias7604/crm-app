@@ -3421,8 +3421,9 @@ async function auditPhraseFramesWithVision(params: {
       `La imagen es una cuadrícula de ${params.shots.length} cuadros (de izquierda a derecha, de arriba a abajo). Cada cuadro se tomó exactamente en el punto medio mientras la voz decía la frase indicada:`,
       ...params.shots.map((s) => `Cuadro ${s.n}: «${s.phrase}»`),
       `Ignora subtítulos, logos y textos sobrepuestos; evalúa la TOMA principal (o pantalla de app).`,
-      `- Una captura real de la plataforma/app "${params.brandName}" (pantalla de software, calendario, chat, panel, asistencia o turnos) COINCIDE (matches=true) con cualquier frase sobre el producto, organización, confirmaciones, turnos, control o plataforma.`,
-      `- En frases conceptuales, de resultado, beneficio o cierre/CTA (ej. "todo bajo control", "resultados predecibles", "escríbanos para una demo", "agenda hoy"), un B-roll comercial limpio de personas reales del rubro (equipo colaborando, profesional sonriendo con celular/laptop, paciente sonriendo, o pantalla de cierre con CTA) COINCIDE (matches=true).`,
+      `- Una captura real de la plataforma/app o sitio web oficial de "${params.brandName}" (pantalla de software, calendario, chat, panel, asistencia, turnos o vista móvil/escritorio del producto) COINCIDE (matches=true) con cualquier frase sobre el producto, organización, confirmaciones, turnos, control o plataforma.`,
+      `- En frases de apertura, pregunta o dolor cotidiano sobre mensajes, WhatsApp, llamadas, turnos, agenda, voluntarios, coordinación o gestión (ej. "¿Sigue organizando los turnos por WhatsApp?", "cancelaciones de último minuto", "mensajes repetitivos"), una persona real usando o mirando su celular, tablet, dispositivo táctil o computadora —o un equipo conversando/coordinando— COINCIDE (matches=true); NO exijas ver el ícono de WhatsApp ni un templo/iglesia literal en la toma.`,
+      `- En frases conceptuales, de resultado, beneficio o cierre/CTA (ej. "todo bajo control", "resultados predecibles", "escríbanos para una demo", "agenda hoy", "coordine con claridad"), un B-roll comercial limpio de personas reales del rubro (equipo colaborando, voluntarios con tablet, profesional sonriendo con celular/laptop, paciente sonriendo, o pantalla de cierre con CTA) COINCIDE (matches=true).`,
       `- Marca matches=false OBLIGATORIAMENTE si la toma es realmente ajena o contradictoria: hojas de números/documentos impresos de fondo, aula escolar, mascarillas, persona totalmente de espaldas, rubro equivocado (ej. montacargas para oficina, comida para software), sala vacía o un objeto sin relación con la frase.`,
       'Para CADA cuadro: describe en seen_es lo que realmente se ve (máx 12 palabras) y devuelve matches=true o matches=false.',
       'Responde SOLO JSON: {"frames":[{"n":1,"seen_es":"...","matches":true}]}',
@@ -3554,17 +3555,17 @@ async function auditContactSheetWithVision(params: {
       hispanicClause,
       `Firma gráfica esperada en el cierre: ${params.hasSignature ? 'SÍ (debe verse logo + firma)' : 'NO (NO debe inventarse ninguna firma)'}.`,
       captureClause,
-      'IMPORTANTE SOBRE CAPTURAS REALES DEL PRODUCTO: Cuando un cuadro muestre una captura real del software/app subida por el propio cliente (dentro de un teléfono o monitor de demostración), los textos internos y mensajes propios de esa interfaz son UI auténtica del producto; NO los reportes como infracción de "Qué evitar" (la lista "Qué evitar" aplica a fotos/videos stock, escenarios, vestuario, personas y subtítulos/guion).',
+      'IMPORTANTE SOBRE CAPTURAS REALES DEL PRODUCTO: Cuando un cuadro muestre una captura real del software, app móvil o sitio web oficial subida/registrada por el propio cliente (dentro de un teléfono o monitor de demostración), TODOS los textos internos, titulares, slogans y botones propios de esa interfaz (incluyendo texto en inglés o palabras como "spreadsheets" en un slogan de marca) son UI auténtica del producto; JAMÁS los reportes como infracción de "Qué evitar" ni como "idioma extranjero" (esas restricciones aplican ÚNICAMENTE a fotos/videos stock, escenarios, vestuario, personas y subtítulos/guion).',
       avoidClause,
       'Evalúa visualmente CADA UNO de los 8 cuadros y responde SOLO JSON válido:',
       '{"approved": true|false, "score": 0..100, "blocking_es": ["..."], "warnings_es": ["..."]}',
       'REPRUEBA (approved=false, score <= 78) y explica en español claro (indicando el número de cuadro) si detectas CUALQUIERA de estos defectos visibles:',
       '- Render 3D, maniquí, figura plástica, CGI, caricatura, ilustración, vector o manos sueltas sin personas reales.',
       '- Persona principal vista DE ESPALDAS o mostrando la nuca en cuadros de cuerpo (2–7) sin rostro visible.',
-      '- Aula escolar / pizarra, personas con mascarillas quirúrgicas/COVID, o documentos/hojas de números/hojas de cálculo impresas como fondo.',
+      '- Aula escolar / pizarra, personas con mascarillas quirúrgicas/COVID, o documentos/hojas de números/hojas de cálculo impresas en papel o Excel como fondo stock (NO aplica a capturas reales de la app/web del cliente).',
       '- Personas claramente NO hispanas cuando se pidió "solo personas hispanas".',
       '- Palabras pegadas sin espacio en el karaoke (ej. "conseguimientocercano") o textos severamente encimados/ilegibles.',
-      '- Clip idéntico repetido en cuadros no consecutivos, o aparición visual evidente de un elemento prohibido de "Qué evitar" en fotos/videos stock o subtítulos (EXCEPCIÓN ABSOLUTA: cualquier palabra o texto propio que aparezca DENTRO de una captura real de software/app del cliente dentro del celular o pantalla demo está 100% PERMITIDO y JAMÁS debe reprobarse).',
+      '- Clip idéntico repetido en cuadros no consecutivos, o aparición visual evidente de un elemento prohibido de "Qué evitar" en fotos/videos stock o subtítulos (EXCEPCIÓN ABSOLUTA: cualquier palabra, slogan o texto en español o inglés que aparezca DENTRO de una captura real de software/app/sitio web del cliente dentro del celular o pantalla demo está 100% PERMITIDO y JAMÁS debe reprobarse).',
       '- Pantalla genérica falsa ("Paso 1/2/3" o celular inventado) cuando NO hay captura real, o ausencia total de captura real cuando el Brand Kit sí la tiene.',
       '- Cuadros intermedios negros o corruptos.',
       'Solo si TODOS los cuadros pasan limpiamente sin ninguno de estos fallos, responde approved=true y score entre 90 y 100.',
@@ -3928,6 +3929,44 @@ export async function runPostRenderQaGate(params: {
     },
     attempts: params.attempts,
   };
+}
+
+export function selectRetryScenesForQaFailure(params: {
+  scenes: any[];
+  qaReport: Pick<PostRenderQaReport, 'vision_qa' | 'phrase_match_table' | 'blocking_reasons_es'>;
+  phraseShots?: PhraseShot[];
+}): any[] {
+  const list = Array.isArray(params.scenes) ? params.scenes : [];
+  if (list.length === 0) return list;
+
+  const shotByN = new Map<number, PhraseShot>((params.phraseShots || []).map((s) => [s.n, s]));
+  const failedSceneNums = new Set<number>();
+  for (const row of params.qaReport.phrase_match_table || []) {
+    if (row.matches === false) {
+      const sh = shotByN.get(row.n);
+      const sceneNum1Based = sh ? Number(sh.scene_index) + 1 : Number(row.n);
+      if (sceneNum1Based >= 1) failedSceneNums.add(sceneNum1Based);
+    }
+  }
+
+  const contactSheetPassed = params.qaReport.vision_qa?.approved !== false;
+  // Surgical retry: when contact-sheet QA passed and only specific phrase(s) failed voice-image match,
+  // ONLY clear planned_media on those failing scenes so already-verified passing shots stay intact!
+  if (contactSheetPassed && failedSceneNums.size > 0) {
+    return list.map((sc: any, idx: number) => {
+      const sNum = Number(sc?.index) || idx + 1;
+      if (sc?.planned_media?.source === 'user_assigned_media' || sc?.media_requirement === 'real_screen_capture') {
+        return sc;
+      }
+      return failedSceneNums.has(sNum) ? { ...sc, planned_media: undefined } : sc;
+    });
+  }
+
+  return list.map((sc: any) =>
+    sc?.planned_media?.source === 'user_assigned_media' || sc?.media_requirement === 'real_screen_capture'
+      ? sc
+      : { ...sc, planned_media: undefined },
+  );
 }
 
 /**
@@ -4576,17 +4615,17 @@ app.post('/render-reel', async (req, res) => {
       attempts: 1,
     });
 
-    // Real QA Gate: auto-retry ONCE with genuinely fresh alternative clips (clearing non-user planned_media!) if attempt 1 fails!
+    // Real QA Gate: auto-retry ONCE with genuinely fresh alternative clips (surgical when only specific phrase(s) failed!)
     if (!qaReport.passed) {
       console.warn(
         `[render-worker] QA Gate attempt 1 failed for job=${job_id} (score=${qaReport.score}): ${qaReport.blocking_reasons_es.join(' | ')}. Retrying once with fresh clips...`,
       );
       const retryScenes = Array.isArray(briefObj?.reel_script?.scenes)
-        ? briefObj.reel_script.scenes.map((sc: any) =>
-            sc?.planned_media?.source === 'user_assigned_media' || sc?.media_requirement === 'real_screen_capture'
-              ? sc
-              : { ...sc, planned_media: undefined },
-          )
+        ? selectRetryScenesForQaFailure({
+            scenes: briefObj.reel_script.scenes,
+            qaReport,
+            phraseShots: rendered.phraseShots,
+          })
         : briefObj?.reel_script?.scenes;
       const retryBody = {
         ...req.body,

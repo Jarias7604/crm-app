@@ -221,6 +221,8 @@ async function loadBestBrandKitProductCaptureEdge(
       if (/\b(confirmaci|mensaje|notificaci|chat|whatsapp)\b/.test(hay) && /\b(chat|mensaje|group)\b/.test(label)) score += 6;
       if (/\b(asistencia|registro|seguimiento|panel|metrica|dashboard|control)\b/.test(hay) && /\b(asistencia|mando|dashboard|hub|panel)\b/.test(label)) score += 14;
       if (bansEmpty && /\b(rsvp|auditorio)\b/.test(label)) score -= 12;
+      // Prefer uploaded in-app UI captures over generic auto-captured public landing/home pages
+      if (/\b(web_desktop_capture|web_mobile_capture|vista\s+escritorio|vista\s+movil|landing|homepage)\b/.test(label)) score -= 5;
       if (score > bestScore) {
         bestScore = score;
         best = r;
@@ -1145,6 +1147,8 @@ async function loadAllBrandKitCapturesEdge(
       if (/\b(confirmaci|mensaje|notificaci|chat|whatsapp)\b/.test(hay) && /\b(chat|mensaje|group)\b/.test(label)) score += 6;
       if (/\b(asistencia|registro|seguimiento|panel|metrica|dashboard|control)\b/.test(hay) && /\b(asistencia|mando|dashboard|hub|panel)\b/.test(label)) score += 14;
       if (bansEmpty && /\b(rsvp|auditorio)\b/.test(label)) score -= 12;
+      // Prefer dedicated in-app UI captures over generic auto-captured public landing/home pages
+      if (/\b(web_desktop_capture|web_mobile_capture|vista\s+escritorio|vista\s+movil|landing|homepage)\b/.test(label)) score -= 5;
       // Slight preference for vertical mobile captures for 9:16 Reels
       if (/\b(ios|mobile|movil|phone)\b/.test(label)) score += 3;
       const displayName = String(r.name || `Captura real ${idx + 1}`).trim();
@@ -2718,6 +2722,7 @@ async function generateAiBriefAndOptionalPhoto(params: {
     `3) SOLUCIÓN PRÁCTICA: explica con claridad cómo ${safeBrandName} resuelve ese dolor en la operación diaria. ` +
     `4) PRUEBA O DATO REAL: muestra el resultado concreto u operativo (SOLO usa cifras o datos explícitamente aprobados en el brief o en los beneficios de la marca; PROHIBIDO inventar porcentajes, montos o estrellas). ` +
     `5) CIERRE + CTA: cierra limpio y directo con el CTA EXACTO configurado. ` +
+    `PROHIBIDO copiar o leer en voz alta indicaciones visuales o de montaje (como "Pantalla final limpia con el logo", "toma de apertura", "escena de cierre", "plano medio") dentro de narration, cta o social_caption: esas líneas son solo guía visual. ` +
     `RESPETO TOTAL A "QUÉ EVITAR": PROHIBIDO usar en la locución o en las búsquedas visuales CUALQUIER palabra, cliché o escenario listado en "Qué evitar" (si el brief dice evitar pastores/iglesias/hermanos/templos/escenas vacías, JAMÁS escribas esas palabras ni las pongas en video_search_query!). ` +
     `PROHIBIDO inventar "30 días gratis" o promociones no pedidas en el brief. ` +
     `FIDELIDAD AL BRIEF SOBRE EL TAGLINE: el Tema, Objetivo y Dirección creativa mandan sobre el Tagline del Brand Kit; si el brief trata de un módulo o servicio específico, NO metas otros módulos del Tagline que el brief no pidió. ` +
@@ -3568,17 +3573,18 @@ Deno.serve(async (req) => {
       }
       const prompt =
         `${rawPrompt}\n` +
-        `REGLAS DE AUDITORÍA VISUAL ESTRICTA (SIN PERMISIVIDAD — CUALQUIER FALLO REAL DEBE REPROBAR < 85):\n` +
+        `REGLAS DE AUDITORÍA VISUAL ESTRICTA (SIN PERMISIVIDAD EN STOCK — EXCEPCIÓN ABSOLUTA PARA CAPTURAS REALES DEL CLIENTE):\n` +
         `1. Cada cuadro de esta hoja 4×2 está en 360×640 px. Los subtítulos karaoke muestran palabras progresivas (1 a 5 palabras es normal) y un brillo diagonal translúcido pasando sobre el botón CTA o logo es un efecto decorativo intencional (NO texto cortado).\n` +
+        `1b. EXCEPCIÓN ABSOLUTA PARA CAPTURAS REALES DEL PRODUCTO/WEB DEL CLIENTE: Cuando un cuadro muestre una captura real del software, app móvil o sitio web oficial del propio cliente (dentro de un teléfono o monitor demo), TODOS los textos, titulares, botones o slogans propios de esa interfaz (incluyendo textos en inglés o palabras como "spreadsheets" en un slogan de marca) están 100% PERMITIDOS y JAMÁS deben reprobarse ni como "idioma extranjero" ni como infracción de "Qué evitar" (las reglas de "Qué evitar" e idioma extranjero aplican ÚNICAMENTE a fotos/videos stock, escenarios, vestuario, personas y subtítulos/guion).\n` +
         `2. REPRUEBA OBLIGATORIAMENTE (approved=false, score <= 78, y describe el fallo exacto + número de cuadro en blocking_es) si detectas CUALQUIERA de estos errores visibles reales:\n` +
         `   a) Render 3D, maniquí, figura plástica, CGI, caricatura, ilustración, vector o manos sueltas sin personas reales.\n` +
         `   b) Persona principal vista DE ESPALDAS / nuca en cuadros de cuerpo (2–7) sin rostro visible.\n` +
-        `   c) Aula escolar con pizarra, personas usando mascarillas quirúrgicas/COVID, o documentos/hojas de números/hojas de cálculo impresas como fondo.\n` +
-        `   d) Si el brief exige "solo personas hispanas": CUALQUIER cuadro donde la persona visible claramente NO luzca hispana/latina (ej. aula asiática/vietnamita, niño asiático, modelo rubia escandinava/nórdica de ojos azules, o carteles en idioma extranjero).\n` +
+        `   c) Aula escolar con pizarra, personas usando mascarillas quirúrgicas/COVID, o documentos/hojas de números/hojas de cálculo impresas en papel o Excel como fondo stock (NO aplica a capturas reales de la app/web del cliente).\n` +
+        `   d) Si el brief exige "solo personas hispanas": CUALQUIER cuadro donde la persona visible claramente NO luzca hispana/latina (ej. aula asiática/vietnamita, niño asiático, modelo rubia escandinava/nórdica de ojos azules, o carteles/letreros de calle en idioma extranjero en fotos/videos stock — recuerda la diversidad de tonos de piel en Latinoamérica y NUNCA reprobar textos propios en inglés dentro de la captura real de la app o web del cliente).\n` +
         `   e) Palabras pegadas sin espacio en el subtítulo karaoke (ej. "conseguimientocercano") o textos severamente encimados/ilegibles.\n` +
         `   f) Nombre de marca visible en texto o subtítulo mal escrito respecto al nombre exacto del Brand Kit (ej. agregar "AI" o cambiar mayúsculas/minúsculas frente al nombre exacto; el dominio web pequeño en minúsculas sí es válido).\n` +
         `   g) Captura genérica falsa ("Paso 1/2/3" o teléfono inventado) sin captura real, o ausencia total de pantalla real del producto cuando el Brand Kit SÍ exige mostrar captura real.\n` +
-        `   h) Aparición visual clara de un elemento prohibido por "Qué evitar" (ej. jeringas, agujas, sangre, templos/púlpitos si se prohibieron) o pantalla negra/corrupta.\n` +
+        `   h) Aparición visual clara en fotos/videos stock o subtítulos de un elemento prohibido por "Qué evitar" (ej. animales, tazas de café, jeringas, agujas, sangre, templos/púlpitos si se prohibieron) o pantalla negra/corrupta — NUNCA por palabras escritas dentro de la captura real del producto/sitio web del propio cliente.\n` +
         `3. Si NO existe ninguno de los fallos reales anteriores y todos los cuadros cumplen al 100%, aprueba (approved=true, score 90–100).`;
       try {
         const ctrl = new AbortController();

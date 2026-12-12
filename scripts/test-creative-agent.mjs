@@ -4025,3 +4025,184 @@ test('60. Voice dictation microphone + blue pencil inputs AND per-scene dynamic 
   assert.equal(reelSrc.includes('workflowDemo.real_screen_by_scene[String(activeSceneForScreen)]'), true, 'RealScreenSpotlightStage must switch active capture per scene');
   assert.equal(reelSrc.includes('switchedCapture'), true, 'Camera glide must smoothly zoom in from overview when switching to a different capture screen');
 });
+
+test('61. Reel QA resilience: stage-direction Cierre never hijacks CTA/narration, Edge+Worker Vision QA exempt real client captures (incl. English slogans), phone/WhatsApp opening match & surgical retry', async () => {
+  const {
+    isMetaOrVisualStageDirectionCta,
+    stripLeakedStageDirectionSentences,
+    extractExplicitCtaFromBrief,
+    enforceBriefCoherenceOnReel,
+  } = await helpersPromise;
+
+  // 1) Visual stage directions under "Cierre:" MUST be recognized and NEVER treated as literal CTA copy
+  assert.equal(
+    isMetaOrVisualStageDirectionCta('Pantalla final limpia con el logo de Iclesia y llamado a probar la plataforma gratis'),
+    true,
+  );
+  assert.equal(isMetaOrVisualStageDirectionCta('Pantalla final limpia con el logo'), true);
+  assert.equal(isMetaOrVisualStageDirectionCta('Tarjeta final con logo oficial y botón CTA'), true);
+  assert.equal(isMetaOrVisualStageDirectionCta('Escríbanos EQUIPO para una demo'), false);
+  assert.equal(isMetaOrVisualStageDirectionCta('30 días gratis'), false);
+  assert.equal(isMetaOrVisualStageDirectionCta('Prueba 30 días gratis en iclesia.ai'), false);
+
+  assert.equal(
+    stripLeakedStageDirectionSentences(
+      'Descubra cómo simplificar la organización de su equipo con Iclesia. ¡Probar ahora! Pantalla final limpia con el logo.',
+    ),
+    'Descubra cómo simplificar la organización de su equipo con Iclesia. ¡Probar ahora!',
+  );
+
+  // 2) Exact Iclesia brief reproduction: "Cierre: Pantalla final limpia con el logo..." MUST preserve Brand Kit "30 días gratis"
+  const iclesiaVisualDirection = [
+    'Apertura: Pastor o líder de ministerio revisando mensajes estresado un sábado por la noche antes del servicio.',
+    'Desarrollo: interfaz limpia de Iclesia en el celular mostrando el calendario de voluntarios con confirmaciones en verde; equipo de bienvenida y sonido coordinando el domingo con calma y una sonrisa.',
+    'Cierre: Pantalla final limpia con el logo de Iclesia y llamado a probar la plataforma gratis.',
+    'Evitar: Animales, tazas de café, hojas de cálculo, textos saturados en pantalla y escenas genéricas de oficina.',
+    'Solo personas hispanas',
+  ].join('\n');
+
+  const ctaRes = extractExplicitCtaFromBrief({
+    topic:
+      '¿Sigues organizando los turnos del domingo por grupos de WhatsApp y con cancelaciones de último minuto? Con Iclesia asignas voluntarios, envías confirmaciones automáticas y mantienes cada ministerio en orden desde un solo lugar.',
+    objective: 'Captar clientes potenciales calificados',
+    extraNotes: iclesiaVisualDirection,
+    explicitCta: null,
+    brandDefaultCta: '30 días gratis',
+    brandName: 'Iclesia',
+  });
+  assert.equal(ctaRes.cta, '30 días gratis', 'Stage-direction Cierre MUST fall back to Brand Kit default CTA "30 días gratis"');
+  assert.equal(ctaRes.source, 'brand_kit');
+  assert.equal(ctaRes.allowFreeTrial, true, '"probar la plataforma gratis" MUST keep free-trial CTA enabled');
+
+  const coherent = enforceBriefCoherenceOnReel({
+    brief: {
+      headline: 'Organice los turnos del domingo',
+      subheadline: 'Asigne voluntarios y confirme automáticamente con Iclesia.',
+      kicker: 'ICLESIA',
+      bullets: ['Turnos claros', 'Confirmaciones automáticas', 'Domingo sin improvisaciones'],
+      cta: 'Pantalla final limpia con el logo',
+      social_caption: 'Descubra cómo simplificar la organización de su equipo con Iclesia. ¡Probar ahora! Pantalla final limpia con el logo.',
+      hashtags: ['#Iclesia'],
+      meta_ad_headline: 'Organice los turnos del domingo',
+      meta_ad_primary_text: 'Simplifique sus ministerios con Iclesia. Pantalla final limpia con el logo.',
+      layout_variant: 'hero_split',
+      reel_script: {
+        voice_locale: 'es-GT-AndresNeural',
+        estimated_duration_s: 15,
+        hook_overlay: ['¿Organiza turnos', 'por WhatsApp?'],
+        scenes: [
+          {
+            index: 1,
+            narration: '¿Sigue organizando los turnos del domingo por WhatsApp?',
+            visual_cue: 'Líder revisando su teléfono móvil',
+            video_search_query: 'hispanic leader checking smartphone',
+          },
+          {
+            index: 2,
+            narration: 'Coordine con claridad usando Iclesia. Pantalla final limpia con el logo.',
+            visual_cue: 'Pantalla final limpia con el logo de Iclesia',
+            video_search_query: 'hispanic church team smiling tablet',
+          },
+        ],
+      },
+    },
+    topic: '¿Sigues organizando los turnos del domingo por grupos de WhatsApp?',
+    objective: 'Captar clientes potenciales calificados',
+    extraNotes: iclesiaVisualDirection,
+    explicitCta: null,
+    brandKit: {
+      name: 'Iclesia',
+      industry: 'Iglesias y ministerios',
+      default_cta: '30 días gratis',
+    },
+    durationSeconds: 15,
+  });
+
+  assert.equal(coherent.cta, '30 días gratis', 'Leaked stage direction in brief.cta MUST be replaced by resolved CTA');
+  assert.equal(coherent.social_caption.includes('Pantalla final'), false, 'social_caption MUST strip leaked stage direction');
+  assert.equal(coherent.meta_ad_primary_text.includes('Pantalla final'), false, 'meta_ad_primary_text MUST strip leaked stage direction');
+  assert.equal(
+    coherent.reel_script.scenes[1].narration,
+    'Coordine con claridad usando Iclesia.',
+    'Closing narration MUST strip leaked stage direction sentence',
+  );
+  assert.equal(
+    coherent.reel_script.scenes[1].visual_cue.includes('Pantalla final limpia'),
+    true,
+    'visual_cue MUST remain intact for visual direction',
+  );
+
+  // 3) Edge Vision QA proxy & Render Worker Vision QA BOTH explicitly exempt client product/web captures (incl. English slogans)
+  const edgeSrc = fs.readFileSync(path.resolve('supabase/functions/creative-agent-engine/index.ts'), 'utf8');
+  const serverSrc = fs.readFileSync(path.resolve('services/creative-render-worker/src/server.ts'), 'utf8');
+  assert.equal(
+    edgeSrc.includes('EXCEPCIÓN ABSOLUTA PARA CAPTURAS REALES DEL PRODUCTO/WEB DEL CLIENTE'),
+    true,
+    'Edge qa_contact_sheet proxy MUST explicitly exempt client product/website captures from foreign-language and Qué evitar checks',
+  );
+  assert.equal(
+    edgeSrc.includes('web_desktop_capture|web_mobile_capture|vista\\s+escritorio|vista\\s+movil'),
+    true,
+    'Capture ranking MUST prefer dedicated uploaded in-app captures over generic public homepage screenshots',
+  );
+  assert.equal(
+    serverSrc.includes('dispositivo táctil'),
+    true,
+    'Phrase-frame Vision QA MUST recognize smartphone/touchscreen clips as matching WhatsApp/scheduling opening phrases',
+  );
+  assert.equal(
+    serverSrc.includes('ni como "idioma extranjero"'),
+    true,
+    'Worker contact-sheet Vision QA MUST exempt English slogans inside real client app/web captures',
+  );
+
+  // 4) Surgical retry preserves already-passing scenes when contact-sheet passed and only specific phrase(s) failed
+  const retryFnStart = serverSrc.indexOf('export function selectRetryScenesForQaFailure(');
+  const retryFnEnd = serverSrc.indexOf('/**\r\n * Ultra-fast', retryFnStart) !== -1
+    ? serverSrc.indexOf('/**\r\n * Ultra-fast', retryFnStart)
+    : serverSrc.indexOf('/**\n * Ultra-fast', retryFnStart);
+  assert.ok(retryFnStart > 0 && retryFnEnd > retryFnStart, 'Render worker must export selectRetryScenesForQaFailure for surgical QA retries');
+  const retryFnSrc = serverSrc.slice(retryFnStart, retryFnEnd).trim();
+  const retryJs = ts.transpileModule(retryFnSrc, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const retryMod = await import(`data:text/javascript;base64,${Buffer.from(retryJs, 'utf8').toString('base64')}`);
+  const scenesIn = [
+    { index: 1, planned_media: { url: 'https://pixabay.com/good1.mp4', source: 'pixabay_live_video' } },
+    { index: 2, media_requirement: 'real_screen_capture', planned_media: { url: 'https://app.test/cap.png', source: 'user_assigned_media' } },
+    { index: 3, planned_media: { url: 'https://pixabay.com/bad3.mp4', source: 'pixabay_live_video' } },
+  ];
+  const surgical = retryMod.selectRetryScenesForQaFailure({
+    scenes: scenesIn,
+    phraseShots: [
+      { n: 1, scene_index: 0, phrase: 'Frase 1', sample_s: 2, media_label: '' },
+      { n: 2, scene_index: 1, phrase: 'Frase 2', sample_s: 5, media_label: '' },
+      { n: 3, scene_index: 2, phrase: 'Frase 3', sample_s: 8, media_label: '' },
+    ],
+    qaReport: {
+      vision_qa: { evaluated: true, approved: true, score: 94, reasons_es: [], cost_usd: 0 },
+      phrase_match_table: [
+        { n: 1, phrase: 'Frase 1', seen_es: 'Mujer con celular', matches: true, media_label: '' },
+        { n: 2, phrase: 'Frase 2', seen_es: 'Captura app', matches: true, media_label: '' },
+        { n: 3, phrase: 'Frase 3', seen_es: 'Algo ajeno', matches: false, media_label: '' },
+      ],
+      blocking_reasons_es: ['La imagen no coincide con la voz en la frase 3'],
+    },
+  });
+  assert.ok(surgical[0].planned_media, 'Scene 1 passed phrase QA and MUST keep its verified planned_media');
+  assert.ok(surgical[1].planned_media, 'Scene 2 real capture MUST stay intact');
+  assert.equal(surgical[2].planned_media, undefined, 'Scene 3 failed phrase QA and MUST be cleared for fresh retry');
+
+  const fullRetry = retryMod.selectRetryScenesForQaFailure({
+    scenes: scenesIn,
+    phraseShots: [],
+    qaReport: {
+      vision_qa: { evaluated: true, approved: false, score: 72, reasons_es: ['Persona no hispana'], cost_usd: 0 },
+      phrase_match_table: [],
+      blocking_reasons_es: ['Persona no hispana'],
+    },
+  });
+  assert.equal(fullRetry[0].planned_media, undefined, 'Contact-sheet failure must still refresh non-user stock Scene 1');
+  assert.ok(fullRetry[1].planned_media, 'Contact-sheet failure must keep real product capture intact');
+  assert.equal(fullRetry[2].planned_media, undefined, 'Contact-sheet failure must refresh non-user stock Scene 3');
+});

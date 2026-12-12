@@ -1382,6 +1382,59 @@ export function sanitizeAndScoreCreativeBrief(
   };
 }
 
+export function isMetaOrVisualStageDirectionCta(candidate: string): boolean {
+  const cNorm = String(candidate || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cNorm) return true;
+  if (
+    /\b(texto\s+del\s+campo\s+cta|campo\s+cta|campo\s+de\s+cta|cta\s+(?:configurado|existente|del\s+kit|del\s+brand\s+kit|de\s+la\s+marca|seleccionado|guardado)|su\s+propio\s+cta|el\s+cta\s+de\s+(?:la\s+marca|su\s+empresa)|llamado\s+a\s+la\s+accion\s+configurado)\b/.test(
+      cNorm,
+    )
+  ) {
+    return true;
+  }
+  // Visual / editorial stage directions written under "Cierre: ..." (e.g. "Pantalla final limpia con el logo de la marca y llamado a probar...")
+  // describe the visual end-card layout and MUST NEVER become button copy or spoken TTS narration!
+  if (
+    /^(?:pantalla|tarjeta|placa|escena|toma|plano|cuadro|imagen|video|fondo|animacion|cierre|logo|logotipo|mostrar|mostrando|aparece|entra|cerrar\s+con)\b/.test(
+      cNorm,
+    ) &&
+    /\b(final|limpia|limpio|logo|logotipo|marca|boton|cta|llamado|equipo|pastor|sonriendo|blanco|oscuro|visual)\b/.test(cNorm)
+  ) {
+    return true;
+  }
+  if (
+    /\b(pantalla\s+final|tarjeta\s+final|placa\s+final|escena\s+final|toma\s+final|plano\s+final|cierre\s+limpio|cierre\s+visual|fondo\s+limpio|con\s+el\s+logo|logo\s+de\s+|mostrar\s+el\s+logo|mostrando\s+el\s+logo|llamado\s+a\s+(?:probar|la\s+accion)|boton\s+de\s+cierre|boton\s+cta)\b/.test(
+      cNorm,
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function stripLeakedStageDirectionSentences(text: string): string {
+  const raw = String(text || '').trim();
+  if (!raw) return raw;
+  const paragraphs = raw.split(/\n{2,}/);
+  const cleanedParagraphs = paragraphs
+    .map((para) => {
+      const sentences = para.split(/(?<=[.!?])\s+|\n+/);
+      const kept = sentences.filter((s) => {
+        const clean = s.replace(/[.!?]+$/g, '').trim();
+        if (!clean) return false;
+        return !isMetaOrVisualStageDirectionCta(clean);
+      });
+      return kept.join(' ').replace(/\s{2,}/g, ' ').trim();
+    })
+    .filter(Boolean);
+  return cleanedParagraphs.join('\n\n').trim();
+}
+
 export function extractExplicitCtaFromBrief(params: {
   topic?: string;
   objective?: string;
@@ -1405,7 +1458,10 @@ export function extractExplicitCtaFromBrief(params: {
     /\b(?:evitar|sin|no\s+mostrar|no\s+incluir|no\s+mencionar|nada\s+de)\b[^\n.;]{0,180}/g,
     ' ',
   );
-  const allowFreeTrial = /\b(30\s*dias\s*gratis|prueba\s*gratis|mes\s*gratis|free\s*trial)\b/.test(combinedWithoutAvoid);
+  const allowFreeTrial =
+    /\b(30\s*dias\s*gratis|prueba\s*gratis|prueba\s*gratuita|probar(?:\s+(?:la\s+)?(?:plataforma|app|herramienta|sistema))?\s+gratis|plataforma\s+gratis|mes\s*gratis|free\s*trial)\b/.test(
+      combinedWithoutAvoid,
+    );
 
   // 0) Explicit user-configured CTA field takes absolute precedence for the closing button!
   //    (Voiceover ONLY speaks it if it is already part of the approved script.)
@@ -1420,19 +1476,6 @@ export function extractExplicitCtaFromBrief(params: {
     };
   }
 
-  const isMetaCtaReference = (candidate: string): boolean => {
-    const cNorm = String(candidate || '')
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (!cNorm) return true;
-    return /\b(texto\s+del\s+campo\s+cta|campo\s+cta|campo\s+de\s+cta|cta\s+(?:configurado|existente|del\s+kit|del\s+brand\s+kit|de\s+la\s+marca|seleccionado|guardado)|su\s+propio\s+cta|el\s+cta\s+de\s+(?:la\s+marca|su\s+empresa)|llamado\s+a\s+la\s+accion\s+configurado)\b/.test(
-      cNorm,
-    );
-  };
-
   // 1) Explicit quoted closing/CTA phrase inside extraNotes / objective / topic (e.g. «Escríbanos EQUIPO para una demo»)
   const quotedClosingPatterns = [
     /(?:cierre|cta|llamado\s+a\s+la\s+acci[oó]n|final(?:ice|izar)?|termina(?:r)?|debe\s+decir|que\s+diga)[^\n"«“”']{0,48}[«"“']([^»"”'\n]{6,52})[»"”']/i,
@@ -1442,7 +1485,7 @@ export function extractExplicitCtaFromBrief(params: {
     const m = combinedBrief.match(rx);
     if (m?.[1]) {
       const extracted = enforceExactBrandSpelling(m[1].replace(/\s+/g, ' ').trim(), params.brandName);
-      if (extracted.length >= 6 && !isMetaCtaReference(extracted)) {
+      if (extracted.length >= 6 && !isMetaOrVisualStageDirectionCta(extracted)) {
         const kwMatch = extracted.match(/\b([A-ZÁÉÍÓÚÑ]{3,16})\b/);
         return {
           cta: truncateWholeWords(extracted, 44),
@@ -1460,7 +1503,7 @@ export function extractExplicitCtaFromBrief(params: {
   const labeledMatch = combinedBrief.match(labeledRx);
   if (labeledMatch?.[1]) {
     const rawCta = labeledMatch[1].replace(/^[«"“'\s]+|[»"”'\s]+$/g, '').trim();
-    if (rawCta.length >= 6 && !/^(para|de|el|la|un|una)\s+solicitar\b/i.test(rawCta) && !isMetaCtaReference(rawCta)) {
+    if (rawCta.length >= 6 && !/^(para|de|el|la|un|una)\s+solicitar\b/i.test(rawCta) && !isMetaOrVisualStageDirectionCta(rawCta)) {
       const kwMatch = rawCta.match(/\b([A-ZÁÉÍÓÚÑ]{3,16})\b/);
       return {
         cta: truncateWholeWords(enforceExactBrandSpelling(rawCta, params.brandName), 44),
@@ -3532,6 +3575,12 @@ export function enforceBriefCoherenceOnReel(params: {
     return enforceExactBrandSpelling(out, brandKit.name).replace(/\s{2,}/g, ' ').trim();
   };
 
+  const cleanSpokenOrCopy = (txt: string): string => {
+    const cleaned = cleanText(txt);
+    const stripped = stripLeakedStageDirectionSentences(cleaned);
+    return stripped || cleaned;
+  };
+
   // Detect industry strictly from Brand Kit `industry` + POSITIVE brief text (NEVER from "Qué evitar"!)
   const industry = detectBriefIndustry(
     `${topic} ${objective} ${extraNotes || ''}`,
@@ -3583,11 +3632,13 @@ export function enforceBriefCoherenceOnReel(params: {
     cta:
       ctaResolution.source === 'cta_field' || ctaResolution.source === 'brief_override'
         ? resolvedCta
-        : cleanText(brief.cta || resolvedCta) || resolvedCta,
+        : isMetaOrVisualStageDirectionCta(brief.cta || '')
+          ? resolvedCta
+          : cleanText(brief.cta || resolvedCta) || resolvedCta,
     creative_finish: resolvedFinish,
-    social_caption: cleanText(brief.social_caption || ''),
-    meta_ad_headline: cleanText(brief.meta_ad_headline || brief.headline || topic),
-    meta_ad_primary_text: cleanText(brief.meta_ad_primary_text || brief.social_caption || ''),
+    social_caption: cleanSpokenOrCopy(brief.social_caption || ''),
+    meta_ad_headline: cleanSpokenOrCopy(brief.meta_ad_headline || brief.headline || topic),
+    meta_ad_primary_text: cleanSpokenOrCopy(brief.meta_ad_primary_text || brief.social_caption || ''),
     workflow_demo: workflowDemo,
     duration_seconds: dur,
     detected_industry: industry,
@@ -3614,7 +3665,7 @@ export function enforceBriefCoherenceOnReel(params: {
   if (nextBrief.reel_script && Array.isArray(nextBrief.reel_script.scenes) && nextBrief.reel_script.scenes.length > 0) {
     const total = nextBrief.reel_script.scenes.length;
     const syncedScenes = nextBrief.reel_script.scenes.map((sc, idx) => {
-      let narration = cleanText(sc.narration || '');
+      let narration = cleanSpokenOrCopy(sc.narration || '');
       const visualCue = cleanText(sc.visual_cue || '');
 
       // Scene 1 (0-3s): MUST immediately surface the brief's opening problem/question verbatim so the viewer understands the situation right away!
