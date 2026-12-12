@@ -375,8 +375,8 @@ const html = `<!DOCTYPE html>
         </tr>
         <tr>
           <td><strong>v6.1 · QA &amp; CTA Blindado</strong></td>
-          <td>Falsos bloqueos QA sobre textos/slogans propios de la app/web del cliente, fuga de dirección escénica («Pantalla final limpia con el logo») al CTA/voz y reintentos que borraban tomas aprobadas.</td>
-          <td><strong>Filtro anti-dirección escénica</strong> en CTA/locución/copy, <strong>exención sincronizada Edge+Worker</strong> para capturas del cliente (incluso en inglés), <strong>match celular/táctil</strong> para frases de WhatsApp/turnos, prioridad a capturas internas de app y <strong>reintento quirúrgico por escena</strong>.</td>
+          <td>Falsos bloqueos QA sobre capturas propias de la app/web, fuga de dirección escénica al CTA/voz, reintentos que borraban tomas aprobadas y vista previa atrapada en errores viejos al cambiar de Brand Kit.</td>
+          <td><strong>Filtro anti-dirección escénica</strong>, <strong>exención Edge+Worker</strong> para capturas del cliente, <strong>match celular/táctil</strong>, prioridad a capturas internas, <strong>reintento quirúrgico</strong> y <strong>vista previa limpia</strong> que omite intentos fallidos al cambiar de marca (con botón <em>Limpiar / Nueva pieza</em>).</td>
         </tr>
       </tbody>
     </table>
@@ -917,7 +917,7 @@ const html = `<!DOCTYPE html>
         <tr>
           <td><strong>Karaoke 68 px + QA v6.1 (4)</strong></td>
           <td>Subtítulos <code>68 px</code>, compuerta post-render de 8 fotogramas + tabla <strong>Frase | Qué se ve | ¿Coincide?</strong> con exención explícita para textos propios dentro de capturas del cliente, reconocimiento de celular/táctil para frases de WhatsApp/turnos y <strong>reintento quirúrgico</strong>.</td>
-          <td>Elimina falsos bloqueos sobre capturas reales del Brand Kit y evita descartar escenas aprobadas; si un criterio real baja de 90/100, reembolsa automáticamente los créditos con explicación clara.</td>
+          <td>Elimina falsos bloqueos sobre capturas reales del Brand Kit y evita descartar escenas aprobadas; si un criterio real falla, reembolsa créditos y al cambiar de Brand Kit el Estudio siempre abre tu última pieza aprobada o el lienzo limpio (con botón <em>Limpiar / Nueva pieza</em>).</td>
         </tr>
       </tbody>
     </table>

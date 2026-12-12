@@ -4205,4 +4205,28 @@ test('61. Reel QA resilience: stage-direction Cierre never hijacks CTA/narration
   assert.equal(fullRetry[0].planned_media, undefined, 'Contact-sheet failure must still refresh non-user stock Scene 1');
   assert.ok(fullRetry[1].planned_media, 'Contact-sheet failure must keep real product capture intact');
   assert.equal(fullRetry[2].planned_media, undefined, 'Contact-sheet failure must refresh non-user stock Scene 3');
+
+  // 5) Studio UI never auto-selects stale failed jobs when switching Brand Kits and exposes dismiss button
+  const uiSrc = fs.readFileSync(path.resolve('src/pages/marketing/CreativeAgent.tsx'), 'utf8');
+  const pickFnStart = uiSrc.indexOf('export function pickDefaultPreviewJob');
+  const pickFnEnd = uiSrc.indexOf('export default function CreativeAgent', pickFnStart);
+  assert.ok(pickFnStart > 0 && pickFnEnd > pickFnStart, 'CreativeAgent must export pickDefaultPreviewJob helper');
+  const pickJs = ts.transpileModule(uiSrc.slice(pickFnStart, pickFnEnd).trim(), {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const pickMod = await import(`data:text/javascript;base64,${Buffer.from(pickJs, 'utf8').toString('base64')}`);
+  assert.equal(
+    pickMod.pickDefaultPreviewJob([
+      { id: 'fail-1', status: 'failed' },
+      { id: 'ok-1', status: 'ready' },
+    ])?.id,
+    'ok-1',
+    'Must skip stale failed job and select latest ready/active job',
+  );
+  assert.equal(
+    pickMod.pickDefaultPreviewJob([{ id: 'fail-only', status: 'failed' }]),
+    null,
+    'When only failed jobs exist, Studio must open clean empty preview canvas instead of stale red error box',
+  );
+  assert.equal(uiSrc.includes('data-testid="btn-dismiss-failed-job"'), true, 'Failed preview must expose Limpiar / Nueva pieza button');
 });

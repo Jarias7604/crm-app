@@ -165,6 +165,11 @@ const QUICK_STANDALONE_TEMPLATES = [
   },
 ];
 
+export function pickDefaultPreviewJob<T extends { status?: string | null }>(jobs: T[] | null | undefined): T | null {
+  if (!Array.isArray(jobs) || jobs.length === 0) return null;
+  return jobs.find((j) => j && j.status !== 'failed') || null;
+}
+
 export default function CreativeAgent() {
   const { profile } = useAuth();
   const navigate = useNavigate();
@@ -380,7 +385,7 @@ export default function CreativeAgent() {
             const refreshed = kitJobs.find((j) => j.id === prev.id);
             if (refreshed) return refreshed;
           }
-          return kitJobs[0] || null;
+          return pickDefaultPreviewJob(kitJobs);
         });
       } catch (e: any) {
         toast.error(e?.message || 'No se pudo cargar Creative Agent');
@@ -498,11 +503,11 @@ export default function CreativeAgent() {
     setSlideIdx(0);
     setCustomPhotos([]);
 
-    // Scope active previewed job strictly to the newly selected Brand Kit
+    // Scope active previewed job strictly to the newly selected Brand Kit (never auto-open a stale failed attempt!)
     setSelectedJob((prevJob) => {
-      if (prevJob && prevJob.brand_kit_id === activeBrandKit.id) return prevJob;
+      if (prevJob && prevJob.brand_kit_id === activeBrandKit.id && prevJob.status !== 'failed') return prevJob;
       const nextKitJobs = (overview?.jobs || []).filter((j) => j.brand_kit_id === activeBrandKit.id);
-      return nextKitJobs[0] || null;
+      return pickDefaultPreviewJob(nextKitJobs);
     });
 
     if (!overview?.company?.id) return;
@@ -3907,8 +3912,19 @@ export default function CreativeAgent() {
                           {overview.credit_costs[selectedJob.format]?.label}
                         </span>
                         {typeof selectedJob.qa_score === 'number' && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-                            <CheckCircle2 className="w-3 h-3" /> QA {selectedJob.qa_score}/100
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              selectedJob.status === 'failed'
+                                ? 'bg-rose-50 text-rose-700'
+                                : 'bg-emerald-50 text-emerald-700'
+                            }`}
+                          >
+                            {selectedJob.status === 'failed' ? (
+                              <AlertTriangle className="w-3 h-3" />
+                            ) : (
+                              <CheckCircle2 className="w-3 h-3" />
+                            )}{' '}
+                            QA {selectedJob.qa_score}/100
                           </span>
                         )}
                         {selectedJob.brief_payload?.ai_photo_provider ? (
@@ -3926,7 +3942,22 @@ export default function CreativeAgent() {
 
                     {/* Smart Destination Buttons (adapts to standalone vs Planning vs Meta!) */}
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {selectedJob.format !== 'brief_copy' && viewer.can_generate && selectedJob.status !== 'rendering_video' && (
+                      {selectedJob.status === 'failed' && (
+                        <button
+                          type="button"
+                          data-testid="btn-dismiss-failed-job"
+                          onClick={() => {
+                            const nextKitJobs = (overview?.jobs || []).filter(
+                              (j) => !activeBrandKit?.id || j.brand_kit_id === activeBrandKit.id,
+                            );
+                            setSelectedJob(pickDefaultPreviewJob(nextKitJobs));
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:border-[#0176D3] hover:text-[#0176D3] text-slate-700 text-[11px] font-bold cursor-pointer transition"
+                        >
+                          <X className="w-3.5 h-3.5" /> Limpiar / Nueva pieza
+                        </button>
+                      )}
+                      {selectedJob.status !== 'failed' && selectedJob.format !== 'brief_copy' && viewer.can_generate && selectedJob.status !== 'rendering_video' && (
                         <button
                           type="button"
                           data-testid="btn-repair-cover-studio"
@@ -3946,7 +3977,7 @@ export default function CreativeAgent() {
                           <ImageIcon className="w-3.5 h-3.5" /> Portada / Foto real (0 cr.)
                         </button>
                       )}
-                      {selectedJob.format !== 'brief_copy' && viewer.can_generate && selectedJob.status !== 'rendering_video' && (
+                      {selectedJob.status !== 'failed' && selectedJob.format !== 'brief_copy' && viewer.can_generate && selectedJob.status !== 'rendering_video' && (
                         <button
                           type="button"
                           onClick={() => {
@@ -3985,7 +4016,7 @@ export default function CreativeAgent() {
                           <Download className="w-3.5 h-3.5" /> {isVideoAsset ? 'Descargar MP4' : 'Descargar HD'}
                         </button>
                       )}
-                      {capabilities.hasPlanning && viewer.can_publish && (
+                      {selectedJob.status !== 'failed' && capabilities.hasPlanning && viewer.can_publish && (
                         <button
                           type="button"
                           data-testid="btn-send-creative-to-planning"
@@ -3995,7 +4026,7 @@ export default function CreativeAgent() {
                           <Calendar className="w-3.5 h-3.5" /> Enviar a Planning
                         </button>
                       )}
-                      {capabilities.hasMetaAds && viewer.can_publish && (
+                      {selectedJob.status !== 'failed' && capabilities.hasMetaAds && viewer.can_publish && (
                         <button
                           type="button"
                           data-testid="btn-send-creative-to-meta"
